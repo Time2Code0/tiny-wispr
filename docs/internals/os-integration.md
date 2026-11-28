@@ -72,6 +72,8 @@ The microphone is checked separately in the pipeline: if the samples are all zer
 
 `apps::frontmost()` returns `AppInfo { name, id }`: the id is the macOS bundle id, the Windows exe name or the X11 `WM_CLASS`. It needs no permission. Which App group the app belongs to is decided in `tw_core::groups` (`group_for_app`), from the built-in app table there and the user's settings, so the OS crate knows nothing about groups.
 
+`icons::app_icon_png(id)` returns an app's icon as PNG, with no permission: on macOS from the bundle `NSWorkspace` finds for the bundle id, drawn at 64 points; on Linux from the `Icon=` key of the `.desktop` entry named after the `WM_CLASS` or naming it in `StartupWMClass`, as a PNG from the hicolor theme or `pixmaps` (SVG icons aren't read). Windows returns `None` for now, and the Style page shows a plain tile.
+
 To teach Tiny Wispr a new app, add it to `BUILT_IN_APPS` in `crates/tw-core/src/groups.rs` with its display name and its ids on every platform (lowercased), and a case to the resolution table test.
 
 ## Launch at login (`autostart.rs`)

@@ -40,6 +40,27 @@ pub struct AppRef {
     pub name: String,
 }
 
+/// An app from history that can be added to a group, with the group it is
+/// in now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentApp {
+    pub id: String,
+    pub name: String,
+    pub group_id: String,
+}
+
+/// `apps` with the group each one is in now.
+pub fn with_groups(apps: Vec<AppRef>, changes: &AppGroupChanges) -> Vec<RecentApp> {
+    apps.into_iter()
+        .map(|app| RecentApp {
+            group_id: group_for_app(Some(&app.id), &app.name, changes).id,
+            id: app.id,
+            name: app.name,
+        })
+        .collect()
+}
+
 /// A group as the user sees it: the built-in defaults with their changes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,11 +82,23 @@ pub struct GroupChange {
     pub style: Option<WritingStyle>,
 }
 
-/// The user's differences from the built-in groups, by group id.
+/// Where the user put one app themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppPlacement {
+    pub name: String,
+    /// The group id. Other means the user removed a built-in app from its
+    /// default group.
+    pub group: String,
+}
+
+/// The user's differences from the built-in groups: settings by group id,
+/// and the apps they placed themselves by [`app_key`].
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppGroupChanges {
     pub groups: BTreeMap<String, GroupChange>,
+    pub apps: BTreeMap<String, AppPlacement>,
 }
 
 /// Argument of `update_app_group`: the fields to change, absent ones are
@@ -91,6 +124,8 @@ pub struct LegacyStyles {
 pub enum GroupError {
     #[error("That group no longer exists")]
     NotFound,
+    #[error("That app has no name or id")]
+    NoApp,
 }
 
 struct BuiltInGroup {
@@ -290,6 +325,52 @@ impl AppGroupChanges {
         Ok(())
     }
 
+    /// Puts `app` in group `id`, out of any group it was in. Other removes
+    /// it from its group. Placing an app where it starts leaves no difference.
+    pub fn place_app(&mut self, app: &AppRef, id: &str) -> Result<(), GroupError> {
+        built_in_group(id).ok_or(GroupError::NotFound)?;
+        let key = app_key(&app.id);
+        if key.is_empty() {
+            return Err(GroupError::NoApp);
+        }
+        let built_in = built_in_app(&key);
+        match built_in {
+            Some(known) => self.apps.retain(|k, _| !known.ids.contains(&k.as_str())),
+            None => {
+                self.apps.remove(&key);
+            }
+        }
+        let default = built_in.map_or(OTHER_GROUP_ID, |known| known.group);
+        if id != default {
+            let name = match (app.name.trim(), built_in) {
+                ("", Some(known)) => known.name.to_owned(),
+                ("", None) => app.id.trim().to_owned(),
+                (name, _) => name.to_owned(),
+            };
+            let key = built_in.map_or(key, |known| known.ids[0].to_owned());
+            self.apps.insert(
+                key,
+                AppPlacement {
+                    name,
+                    group: id.to_owned(),
+                },
+            );
+        }
+        Ok(())
+    }
+
+    /// "Restore default groups": drops the changes to built-in groups and
+    /// built-in apps, and keeps the apps the user placed themselves.
+    pub fn restore_defaults(&mut self) {
+        self.groups.retain(|id, _| built_in_group(id).is_none());
+        self.apps.retain(|key, _| built_in_app(key).is_none());
+    }
+
+    /// The user's placement of a built-in app under any of its ids.
+    fn placement_of(&self, known: &BuiltInApp) -> Option<&AppPlacement> {
+        known.ids.iter().find_map(|id| self.apps.get(*id))
+    }
+
     /// Writes the styles from before App groups into the matching groups,
     /// unless the user has changed that group since. Developer tools takes
     /// Other's style, which code editors and terminals used before.
@@ -314,21 +395,54 @@ fn built_in_group(id: &str) -> Option<&'static BuiltInGroup> {
     BUILT_IN_GROUPS.iter().find(|g| g.id == id)
 }
 
+/// How app ids are compared: trimmed, lowercased, without `.exe`.
+pub fn app_key(id: &str) -> String {
+    let key = id.trim().to_lowercase();
+    match key.strip_suffix(".exe") {
+        Some(stem) => stem.to_owned(),
+        None => key,
+    }
+}
+
+fn built_in_app(key: &str) -> Option<&'static BuiltInApp> {
+    BUILT_IN_APPS.iter().find(|app| app.ids.contains(&key))
+}
+
 fn resolve(group: &BuiltInGroup, changes: &AppGroupChanges) -> AppGroup {
     let change = changes.groups.get(group.id).copied().unwrap_or_default();
+    let apps = if group.id == OTHER_GROUP_ID {
+        Vec::new()
+    } else {
+        let built_in = BUILT_IN_APPS.iter().filter(|app| {
+            changes
+                .placement_of(app)
+                .map_or(app.group, |placed| placed.group.as_str())
+                == group.id
+        });
+        let mut placed: Vec<AppRef> = changes
+            .apps
+            .iter()
+            .filter(|(key, placed)| placed.group == group.id && built_in_app(key).is_none())
+            .map(|(key, placed)| AppRef {
+                id: key.clone(),
+                name: placed.name.clone(),
+            })
+            .collect();
+        placed.sort_by_cached_key(|app| app.name.to_lowercase());
+        built_in
+            .map(|app| AppRef {
+                id: app.ids[0].to_owned(),
+                name: app.name.to_owned(),
+            })
+            .chain(placed)
+            .collect()
+    };
     AppGroup {
         id: group.id.to_owned(),
         name: group.name.to_owned(),
         group_type: group.group_type,
         style: change.style.unwrap_or(group.style),
-        apps: BUILT_IN_APPS
-            .iter()
-            .filter(|app| app.group == group.id)
-            .map(|app| AppRef {
-                id: app.ids[0].to_owned(),
-                name: app.name.to_owned(),
-            })
-            .collect(),
+        apps,
         built_in: true,
     }
 }
@@ -347,16 +461,23 @@ pub fn group_by_id(id: &str, changes: &AppGroupChanges) -> AppGroup {
     resolve(group, changes)
 }
 
-/// The group of an app by its platform id, falling back to its display
-/// name, then to Other.
+/// The group of an app: the user's own placement, then the built-in
+/// default, then Other. The platform id is tried first, then the display
+/// name.
 pub fn group_for_app(id: Option<&str>, name: &str, changes: &AppGroupChanges) -> AppGroup {
-    let lookup = |key: &str| {
-        let key = key.trim().to_lowercase();
-        let key = key.strip_suffix(".exe").unwrap_or(&key);
-        BUILT_IN_APPS
-            .iter()
-            .find(|app| app.ids.contains(&key))
-            .map(|app| app.group)
+    let lookup = |raw: &str| -> Option<&str> {
+        let key = app_key(raw);
+        if key.is_empty() {
+            return None;
+        }
+        match built_in_app(&key) {
+            Some(known) => Some(
+                changes
+                    .placement_of(known)
+                    .map_or(known.group, |placed| placed.group.as_str()),
+            ),
+            None => changes.apps.get(&key).map(|placed| placed.group.as_str()),
+        }
     };
     let group = id
         .and_then(lookup)
@@ -491,6 +612,185 @@ mod tests {
             Err(GroupError::NotFound)
         );
         assert_eq!(group_by_id("gone", &changes).id, OTHER_GROUP_ID);
+    }
+
+    fn app_ref(id: &str, name: &str) -> AppRef {
+        AppRef {
+            id: id.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    fn names(group: &AppGroup) -> Vec<&str> {
+        group.apps.iter().map(|a| a.name.as_str()).collect()
+    }
+
+    fn group_of(id: &str, name: &str, changes: &AppGroupChanges) -> String {
+        group_for_app(Some(id), name, changes).id
+    }
+
+    #[test]
+    fn resolution_with_user_placements() {
+        let mut changes = AppGroupChanges::default();
+        let slack = app_ref("com.tinyspeck.slackmacgap", "Slack");
+        let notes = app_ref("com.apple.Notes", "Notes");
+        let mail = app_ref("com.apple.mail", "Mail");
+        changes.place_app(&slack, PERSONAL_MESSAGES_ID).unwrap();
+        changes.place_app(&notes, WORK_MESSAGES_ID).unwrap();
+        changes.place_app(&mail, OTHER_GROUP_ID).unwrap();
+
+        // (platform id, name, expected group)
+        let cases: &[(&str, &str, &str)] = &[
+            // Moved: the placement follows the app to every id it goes by.
+            ("com.tinyspeck.slackmacgap", "Slack", PERSONAL_MESSAGES_ID),
+            ("slack.exe", "Slack", PERSONAL_MESSAGES_ID),
+            // Added: an app the built-in table doesn't know, any case.
+            ("COM.APPLE.NOTES", "Notes", WORK_MESSAGES_ID),
+            // Removed: falls back to Other.
+            ("com.apple.mail", "Mail", OTHER_GROUP_ID),
+            // Untouched: the built-in default, then Other.
+            ("com.microsoft.teams2", "Microsoft Teams", WORK_MESSAGES_ID),
+            ("org.mozilla.firefox", "Firefox", OTHER_GROUP_ID),
+        ];
+        for (id, name, expected) in cases {
+            assert_eq!(group_of(id, name, &changes), *expected, "{id}");
+        }
+
+        let groups = app_groups(&changes);
+        let by_id = |id: &str| groups.iter().find(|g| g.id == id).unwrap();
+        assert!(names(by_id(PERSONAL_MESSAGES_ID)).contains(&"Slack"));
+        assert!(!names(by_id(WORK_MESSAGES_ID)).contains(&"Slack"));
+        assert!(names(by_id(WORK_MESSAGES_ID)).contains(&"Notes"));
+        assert!(!names(by_id(EMAIL_ID)).contains(&"Mail"));
+        assert!(by_id(OTHER_GROUP_ID).apps.is_empty());
+        let listed: Vec<&str> = groups.iter().flat_map(names).collect();
+        let mut unique = listed.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(listed.len(), unique.len(), "an app is in one group");
+    }
+
+    #[test]
+    fn recent_apps_say_which_group_they_are_in() {
+        let mut changes = AppGroupChanges::default();
+        changes
+            .place_app(&app_ref("slack", "Slack"), EMAIL_ID)
+            .unwrap();
+        let apps = vec![
+            app_ref("slack.exe", "Slack"),
+            app_ref("com.apple.Notes", "Notes"),
+        ];
+        let groups: Vec<(String, String)> = with_groups(apps, &changes)
+            .into_iter()
+            .map(|app| (app.id, app.group_id))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                ("slack.exe".to_owned(), EMAIL_ID.to_owned()),
+                ("com.apple.Notes".to_owned(), OTHER_GROUP_ID.to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn placing_an_app_where_it_starts_leaves_no_difference() {
+        let mut changes = AppGroupChanges::default();
+        let slack = app_ref("slack", "Slack");
+        let notes = app_ref("com.apple.notes", "Notes");
+        changes.place_app(&slack, EMAIL_ID).unwrap();
+        changes.place_app(&notes, EMAIL_ID).unwrap();
+        changes.place_app(&slack, WORK_MESSAGES_ID).unwrap();
+        changes.place_app(&notes, OTHER_GROUP_ID).unwrap();
+        assert_eq!(changes, AppGroupChanges::default());
+        assert_eq!(changes.place_app(&notes, "gone"), Err(GroupError::NotFound));
+        assert_eq!(
+            changes.place_app(&app_ref(" ", ""), EMAIL_ID),
+            Err(GroupError::NoApp)
+        );
+    }
+
+    #[test]
+    fn an_app_without_an_id_is_placed_by_name() {
+        let mut changes = AppGroupChanges::default();
+        changes
+            .place_app(&app_ref("Notes", "Notes"), EMAIL_ID)
+            .unwrap();
+        assert_eq!(group_for_app(None, "Notes", &changes).id, EMAIL_ID);
+    }
+
+    #[test]
+    fn apps_new_to_the_built_in_table_keep_the_users_placement() {
+        // Settings saved by an older version, before Slack was built in and
+        // before Zulip was: Slack was placed by the user, Zulip never was.
+        let saved: AppGroupChanges = serde_json::from_str(
+            r#"{"groups":{},"apps":{"slack":{"name":"Slack","group":"email"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            group_of("com.tinyspeck.slackmacgap", "Slack", &saved),
+            EMAIL_ID
+        );
+        assert_eq!(
+            group_of("com.electron.zulip", "Zulip", &saved),
+            WORK_MESSAGES_ID
+        );
+        let groups = app_groups(&saved);
+        assert!(names(&groups[2]).contains(&"Slack"));
+        assert!(!names(&groups[1]).contains(&"Slack"));
+    }
+
+    #[test]
+    fn restore_drops_built_in_changes_and_keeps_the_users_own_apps() {
+        let mut changes = AppGroupChanges::default();
+        changes
+            .set_style(WORK_MESSAGES_ID, WritingStyle::Casual)
+            .unwrap();
+        changes
+            .set_style(OTHER_GROUP_ID, WritingStyle::Excited)
+            .unwrap();
+        changes
+            .place_app(&app_ref("slack", "Slack"), PERSONAL_MESSAGES_ID)
+            .unwrap();
+        changes
+            .place_app(&app_ref("com.apple.mail", "Mail"), OTHER_GROUP_ID)
+            .unwrap();
+        changes
+            .place_app(&app_ref("com.apple.notes", "Notes"), EMAIL_ID)
+            .unwrap();
+
+        changes.restore_defaults();
+
+        let mut expected = AppGroupChanges::default();
+        expected
+            .place_app(&app_ref("com.apple.notes", "Notes"), EMAIL_ID)
+            .unwrap();
+        assert_eq!(changes, expected);
+        assert_eq!(group_of("slack", "Slack", &changes), WORK_MESSAGES_ID);
+        assert_eq!(group_of("com.apple.mail", "Mail", &changes), EMAIL_ID);
+        assert_eq!(group_of("com.apple.notes", "Notes", &changes), EMAIL_ID);
+    }
+
+    #[test]
+    fn placements_round_trip_through_settings_json() {
+        let mut changes = AppGroupChanges::default();
+        changes
+            .place_app(&app_ref("Notes.exe", "Notes"), EMAIL_ID)
+            .unwrap();
+        let json = serde_json::to_string(&changes).unwrap();
+        assert_eq!(
+            json,
+            r#"{"groups":{},"apps":{"notes":{"name":"Notes","group":"email"}}}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<AppGroupChanges>(&json).unwrap(),
+            changes
+        );
+        // Settings from before placements existed still load.
+        assert_eq!(
+            serde_json::from_str::<AppGroupChanges>(r#"{"groups":{}}"#).unwrap(),
+            AppGroupChanges::default()
+        );
     }
 
     #[test]

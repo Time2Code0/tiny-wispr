@@ -9,6 +9,7 @@ mod dictation;
 mod error;
 pub mod events;
 mod files;
+mod icons;
 mod listener;
 mod models;
 mod network_log;

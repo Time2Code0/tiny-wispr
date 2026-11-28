@@ -1,5 +1,6 @@
 import type {
   AppGroupUpdate,
+  AppRef,
   Backend,
   DictationMode,
   DictionaryEntryInput,
@@ -175,6 +176,13 @@ export const testPolish = (text: string, groupId: string | null = null) =>
 export const listAppGroups = () => backend.invoke("list_app_groups", undefined);
 export const updateAppGroup = (id: string, update: AppGroupUpdate) =>
   backend.invoke("update_app_group", { id, update });
+export const placeApp = (app: AppRef, groupId: string) =>
+  backend.invoke("place_app", { app, groupId });
+export const restoreDefaultGroups = () =>
+  backend.invoke("restore_default_groups", undefined);
+export const listRecentApps = () =>
+  backend.invoke("list_recent_apps", undefined);
+export const appIcon = (appId: string) => backend.invoke("app_icon", { appId });
 
 // app and windows
 export const completeOnboarding = () =>

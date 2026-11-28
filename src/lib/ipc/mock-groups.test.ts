@@ -1,3 +1,5 @@
+import type { AppGroupChanges } from "./types";
+
 import { describe, expect, it } from "vitest";
 
 import { migrateSettings } from "./mock";
@@ -5,11 +7,22 @@ import {
   appGroups,
   groupById,
   groupForApp,
+  mockIcon,
   OTHER_GROUP_ID,
+  placeApp,
+  recentApps,
+  restoreDefaults,
   updateGroup,
 } from "./mock-groups";
 
-const NONE = { groups: {} };
+const NONE: AppGroupChanges = { apps: {}, groups: {} };
+
+const SLACK = { id: "com.tinyspeck.slackmacgap", name: "Slack" };
+const NOTES = { id: "com.apple.Notes", name: "Notes" };
+const MAIL = { id: "com.apple.mail", name: "Mail" };
+
+const names = (changes: AppGroupChanges, id: string) =>
+  groupById(id, changes).apps.map((app) => app.name);
 
 describe("mock app groups", () => {
   it.each([
@@ -70,5 +83,111 @@ describe("mock app groups", () => {
       ["developer-tools", "excited"],
       ["other", "excited"],
     ]);
+  });
+
+  describe("placements", () => {
+    let changes = NONE;
+    changes = placeApp(changes, SLACK, "personal-messages");
+    changes = placeApp(changes, NOTES, "work-messages");
+    changes = placeApp(changes, MAIL, OTHER_GROUP_ID);
+
+    it.each([
+      ["com.tinyspeck.slackmacgap", "Slack", "personal-messages"],
+      ["slack.exe", "Slack", "personal-messages"],
+      ["COM.APPLE.NOTES", "Notes", "work-messages"],
+      ["com.apple.mail", "Mail", OTHER_GROUP_ID],
+      ["com.microsoft.teams2", "Microsoft Teams", "work-messages"],
+      ["org.mozilla.firefox", "Firefox", OTHER_GROUP_ID],
+    ] as const)("%s (%s) resolves to %s", (id, name, expected) => {
+      expect(groupForApp(id, name, changes).id).toBe(expected);
+    });
+
+    it("lists each app in one group", () => {
+      expect(names(changes, "personal-messages")).toContain("Slack");
+      expect(names(changes, "work-messages")).not.toContain("Slack");
+      expect(names(changes, "work-messages")).toContain("Notes");
+      expect(names(changes, "email")).not.toContain("Mail");
+      expect(names(changes, OTHER_GROUP_ID)).toEqual([]);
+      const listed = appGroups(changes).flatMap((g) => g.apps.map((a) => a.id));
+      expect(new Set(listed).size).toBe(listed.length);
+    });
+
+    it("stores only differences", () => {
+      expect(changes.apps).toEqual({
+        "com.apple.mail": { group: OTHER_GROUP_ID, name: "Mail" },
+        "com.apple.notes": { group: "work-messages", name: "Notes" },
+        "com.tinyspeck.slackmacgap": {
+          group: "personal-messages",
+          name: "Slack",
+        },
+      });
+      let back = placeApp(NONE, { id: "slack", name: "Slack" }, "email");
+      back = placeApp(back, NOTES, "email");
+      back = placeApp(back, SLACK, "work-messages");
+      back = placeApp(back, NOTES, OTHER_GROUP_ID);
+      expect(back).toEqual(NONE);
+      expect(() => placeApp(NONE, NOTES, "gone")).toThrow(
+        "That group no longer exists"
+      );
+      expect(() => placeApp(NONE, { id: " ", name: "" }, "email")).toThrow(
+        "That app has no name or id"
+      );
+    });
+
+    it("keeps a placement stored under another id of a built-in app", () => {
+      const saved: AppGroupChanges = {
+        apps: { slack: { group: "email", name: "Slack" } },
+        groups: {},
+      };
+      expect(groupForApp(SLACK.id, "Slack", saved).id).toBe("email");
+      expect(groupForApp("com.electron.zulip", "Zulip", saved).id).toBe(
+        "work-messages"
+      );
+      expect(names(saved, "email")).toContain("Slack");
+    });
+
+    it("restores built-in groups and apps and keeps the user's own apps", () => {
+      let all = updateGroup(changes, "work-messages", { style: "casual" });
+      all = updateGroup(all, OTHER_GROUP_ID, { style: "excited" });
+      expect(restoreDefaults(all)).toEqual(
+        placeApp(NONE, NOTES, "work-messages")
+      );
+    });
+  });
+
+  it("fills in placements missing from settings saved before them", () => {
+    const settings = migrateSettings(
+      { appGroups: { groups: {} } as unknown as AppGroupChanges },
+      "macos"
+    );
+    expect(settings.appGroups).toEqual(NONE);
+  });
+
+  it("offers recent apps newest first, each once", () => {
+    const older = Array.from({ length: 30 }, (_, i) => ({
+      id: `old.${i}`,
+      name: "Old",
+    }));
+    const apps = recentApps([
+      { id: "COM.APPLE.NOTES", name: "Notes" },
+      { id: null, name: " " },
+      null,
+      { id: null, name: "Gedit" },
+      SLACK,
+      NOTES,
+      SLACK,
+      ...older,
+    ]);
+    expect(apps.slice(0, 3)).toEqual([
+      { id: "COM.APPLE.NOTES", name: "Notes" },
+      { id: "Gedit", name: "Gedit" },
+      SLACK,
+    ]);
+    expect(apps).toHaveLength(20);
+  });
+
+  it("has icons for built-in apps only", () => {
+    expect(mockIcon("slack")?.startsWith("data:image/svg+xml,")).toBe(true);
+    expect(mockIcon(NOTES.id)).toBeNull();
   });
 });

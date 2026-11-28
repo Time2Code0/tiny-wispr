@@ -5,7 +5,7 @@ import { defaultShortcuts } from "@/lib/hotkey";
 /** Mirrors `impl Default for Settings` in `tw_core::settings`. */
 export function defaultSettings(platform: Platform): Settings {
   return {
-    appGroups: { groups: {} },
+    appGroups: { apps: {}, groups: {} },
     checkForUpdates: false,
     cleanupLevel: "light",
     dictationMode: "hold",

@@ -1,4 +1,4 @@
-import type { AppGroup, GroupType, WritingStyle } from "@/lib/ipc";
+import type { GroupType, WritingStyle } from "@/lib/ipc";
 
 export const GROUP_TYPES: Record<GroupType, string> = {
   developer: "Developer",
@@ -31,21 +31,8 @@ export const STYLE_ORDER: readonly WritingStyle[] = [
   "excited",
 ];
 
-const SHOWN_APPS = 4;
-
-/** "Slack, Microsoft Teams, Mattermost, Zulip and 4 more." */
-export function appsSummary(group: AppGroup): string {
-  if (group.apps.length === 0) {
-    return "Every app that isn't in another group.";
-  }
-  const names = group.apps.map((app) => app.name);
-  if (names.length <= SHOWN_APPS) {
-    const last = names.pop();
-    return names.length > 0 ? `${names.join(", ")} and ${last}.` : `${last}.`;
-  }
-  const more = names.length - SHOWN_APPS;
-  return `${names.slice(0, SHOWN_APPS).join(", ")} and ${more} more.`;
-}
+/** Mirrors `tw_core::groups::OTHER_GROUP_ID`. */
+export const OTHER_GROUP_ID = "other";
 
 /** "Sounds good, let's meet at noon" as each style writes it in a group of
  * `groupType`. */
