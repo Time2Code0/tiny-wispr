@@ -46,6 +46,15 @@ struct Case {
     /// `should_polish` must skip it.
     skipped: bool,
     group_type: Option<GroupType>,
+    /// Formal when unset.
+    style: Option<WritingStyle>,
+    /// Protected Snippet placeholders in `input`; each must come back once.
+    placeholders: &'static [&'static str],
+    lowercase_start: bool,
+    no_final_period: bool,
+    exclaims: bool,
+    /// A greeting or sign-off on its own line.
+    multiline: bool,
 }
 
 const RAMBLE: &str = "Okay, so I wanted to give everyone a quick update on the website project. So basically, like, \
@@ -234,6 +243,73 @@ fn cases() -> Vec<Case> {
             ..Case::default()
         },
         Case {
+            name: "snippet: link mid-sentence",
+            input: "So you can, you know, find the slides at [[1]] before the meeting.",
+            must: &["slides", "[[1]]", "meeting"],
+            must_not: &["you know"],
+            placeholders: &["[[1]]"],
+            ..Case::default()
+        },
+        Case {
+            name: "snippet: two expansions",
+            input: "Thanks for the call today, so here is the booking page [[1]], and like my address is [[2]] if you want to send the papers.",
+            must: &["booking page", "[[1]]", "[[2]]", "papers"],
+            placeholders: &["[[1]]", "[[2]]"],
+            ..Case::default()
+        },
+        Case {
+            name: "snippet: sentence start",
+            input: "[[1]] is where the recording lives, so basically check it after lunch.",
+            must: &["[[1]]", "recording", "lunch"],
+            must_not: &["basically"],
+            placeholders: &["[[1]]"],
+            ..Case::default()
+        },
+        Case {
+            name: "snippet: signature at the end",
+            input: "Hi Anna, the report is ready, I mean the draft is ready, I'll send the rest tomorrow. [[1]]",
+            must: &["Anna", "draft", "tomorrow", "[[1]]"],
+            placeholders: &["[[1]]"],
+            group_type: Some(GroupType::Email),
+            ..Case::default()
+        },
+        Case {
+            name: "style: very casual message",
+            input: "Hey, are we still on for dinner tonight? I can bring dessert.",
+            must: &["dinner", "dessert"],
+            style: Some(WritingStyle::VeryCasual),
+            group_type: Some(GroupType::Messages),
+            lowercase_start: true,
+            no_final_period: true,
+            ..Case::default()
+        },
+        Case {
+            name: "style: casual message",
+            input: "So I'm running about ten minutes late, save me a seat.",
+            must: &["late", "seat"],
+            style: Some(WritingStyle::Casual),
+            group_type: Some(GroupType::Messages),
+            no_final_period: true,
+            ..Case::default()
+        },
+        Case {
+            name: "style: excited",
+            input: "We finally shipped the new version today, the whole team worked really hard on it.",
+            must: &["shipped", "team"],
+            style: Some(WritingStyle::Excited),
+            group_type: Some(GroupType::Messages),
+            exclaims: true,
+            ..Case::default()
+        },
+        Case {
+            name: "style: formal email",
+            input: "hi mark, thanks for sending the report, I will review it by friday, best, amelia",
+            must: &["Mark", "report", "Friday", "Amelia"],
+            group_type: Some(GroupType::Email),
+            multiline: true,
+            ..Case::default()
+        },
+        Case {
             name: "two words",
             input: "Thanks Bob",
             skipped: true,
@@ -284,6 +360,25 @@ fn check(case: &Case, output: &str) -> Vec<String> {
     if case.list && numbered < 3 {
         problems.push("no numbered list".into());
     }
+    for placeholder in case.placeholders {
+        let count = output.matches(placeholder).count();
+        if count != 1 {
+            problems.push(format!("{placeholder} {count} times"));
+        }
+    }
+    let trimmed = output.trim();
+    if case.lowercase_start && trimmed.chars().next().is_some_and(char::is_uppercase) {
+        problems.push("starts with a capital".into());
+    }
+    if case.no_final_period && trimmed.ends_with('.') {
+        problems.push("final period".into());
+    }
+    if case.exclaims && !trimmed.contains('!') {
+        problems.push("no exclamation mark".into());
+    }
+    if case.multiline && !trimmed.contains('\n') {
+        problems.push("one line".into());
+    }
     if let Some((min, max)) = case.ratio {
         let ratio = output.chars().count() as f32 / case.input.chars().count() as f32;
         if !(min..=max).contains(&ratio) {
@@ -302,9 +397,10 @@ fn run_case(polisher: &LlmPolisher, case: &Case, level: CleanupLevel) -> Outcome
     let request = PolishRequest {
         text: case.input.into(),
         level,
-        style: WritingStyle::Formal,
+        style: case.style.unwrap_or(WritingStyle::Formal),
         group_type: case.group_type.unwrap_or(GroupType::Writing),
         vocabulary: case.vocabulary.iter().map(|w| (*w).to_owned()).collect(),
+        placeholders: case.placeholders.iter().map(|p| (*p).to_owned()).collect(),
         reasoning_model: false,
     };
     let fail = |detail: String| Outcome {
