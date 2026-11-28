@@ -1,8 +1,7 @@
-import type { CleanupLevel, HardwareInfo, Settings } from "@/lib/ipc";
+import type { HardwareInfo, Settings } from "@/lib/ipc";
 
 import { useCallback } from "react";
 
-import { CleanupLevelCards } from "@/components/cleanup-level-cards";
 import { ModelList } from "@/components/model-list";
 import { useIpcQuery } from "@/hooks/use-ipc-query";
 import { getHardwareInfo, getRecommendation } from "@/lib/ipc";
@@ -29,6 +28,24 @@ const logError = (error: unknown) => {
   console.error("Could not save the model choice", error);
 };
 
+/** The computer, and why the recommended model of `kind` suits it. */
+function MachineLine({ kind }: { kind: "language" | "voice" }) {
+  const hardware = useIpcQuery(getHardwareInfo);
+  const recommendation = useIpcQuery(getRecommendation);
+  const reason = recommendation.data?.[kind]?.reason;
+  if (!hardware.data) {
+    return null;
+  }
+  return (
+    <p className="text-foreground-muted text-xs">
+      <span className="font-medium text-foreground">
+        {machineSummary(hardware.data)}
+      </span>
+      {reason ? ` · ${reason}` : null}
+    </p>
+  );
+}
+
 export function VoiceModelStep({
   settings,
   update,
@@ -36,9 +53,6 @@ export function VoiceModelStep({
   settings: Settings;
   update: Update;
 }) {
-  const hardware = useIpcQuery(getHardwareInfo);
-  const recommendation = useIpcQuery(getRecommendation);
-  const reason = recommendation.data?.voice?.reason;
   const select = useCallback(
     (id: string) => {
       update({ sttModel: id }).catch(logError);
@@ -48,14 +62,7 @@ export function VoiceModelStep({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      {hardware.data ? (
-        <p className="text-foreground-muted text-xs">
-          <span className="font-medium text-foreground">
-            {machineSummary(hardware.data)}
-          </span>
-          {reason ? ` · ${reason}` : null}
-        </p>
-      ) : null}
+      <MachineLine kind="voice" />
       <ModelList
         className="min-h-0 flex-1"
         kind="voice"
@@ -67,6 +74,10 @@ export function VoiceModelStep({
   );
 }
 
+/**
+ * The language models with the one that suits this computer on top. The
+ * cleanup level is left to the Style page, so the list has the room.
+ */
 export function PolishStep({
   settings,
   update,
@@ -80,23 +91,15 @@ export function PolishStep({
     },
     [update]
   );
-  const changeLevel = useCallback(
-    (cleanupLevel: CleanupLevel) => {
-      update({ cleanupLevel }).catch(logError);
-    },
-    [update]
-  );
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <MachineLine kind="language" />
       <ModelList
         className="min-h-0 flex-1"
         kind="language"
+        liftRecommended
         onSelect={select}
         selectedId={settings.llmModel}
-      />
-      <CleanupLevelCards
-        onValueChange={changeLevel}
-        value={settings.cleanupLevel}
       />
     </div>
   );

@@ -184,7 +184,7 @@ describe("recommendedFirst", () => {
   it("lifts the recommended model above the others", () => {
     const sections = recommendedFirst(modelSections(LANGUAGE, "any"));
     expect(sections.map((section) => section.title)).toEqual([
-      "Recommended",
+      null,
       "Other models",
       "Slower models that think before answering",
     ]);

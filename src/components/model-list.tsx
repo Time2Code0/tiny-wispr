@@ -115,7 +115,10 @@ export function modelSections(
   return sections.filter((section) => section.groups.length > 0);
 }
 
-/** The row with the recommended file in a section of its own, above the rest. */
+/**
+ * The row with the recommended file in a section of its own, above the rest.
+ * It carries its own badge, so only the rest get a title.
+ */
 export function recommendedFirst(sections: ModelSection[]): ModelSection[] {
   const pick = sections
     .flatMap((section) => section.groups)
@@ -129,7 +132,7 @@ export function recommendedFirst(sections: ModelSection[]): ModelSection[] {
       title: section.title ?? "Other models",
     }))
     .filter((section) => section.groups.length > 0);
-  return [{ groups: [pick], title: "Recommended" }, ...rest];
+  return [{ groups: [pick], title: null }, ...rest];
 }
 
 const LOCAL_STATE_ORDER = ["downloading", "paused", "failed", "downloaded"];

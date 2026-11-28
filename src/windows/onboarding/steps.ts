@@ -24,7 +24,7 @@ export const STEPS: Record<OnboardingStep, StepDefinition> = {
   },
   polish: {
     description:
-      "A local language model follows corrections like “actually, make that 3” and smooths your wording. It takes disk space and adds a second or two to each dictation.",
+      "A language model on this {place} fixes spelling and grammar and follows corrections like “actually, make that 3”. It adds a second or two to each dictation.",
     label: "Polish",
     title: "Polish your text",
   },
