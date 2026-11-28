@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::words::{is_apostrophe, is_word_char};
-use super::{CleanupLevel, WritingStyle, count_words};
+use super::{CleanupLevel, WritingStyle, count_words, style};
 use crate::groups::GroupType;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +24,10 @@ pub struct PolishRequest {
     pub group_type: GroupType,
     /// Dictionary words the model must keep as spelled.
     pub vocabulary: Vec<String>,
+    /// The placeholders in `text` that stand for Snippet expansions: each
+    /// must come back once and unchanged.
+    #[serde(default)]
+    pub placeholders: Vec<String>,
     /// The model emits `<think>` blocks (e.g. DeepSeek R1 distills).
     pub reasoning_model: bool,
 }
@@ -48,10 +52,6 @@ pub struct ChatPrompt {
     /// Generation ends at any of these.
     pub stop: Vec<String>,
 }
-
-/// Above this the app skips the model: at the ~25 tokens/s of a small model
-/// on a base machine, 500 words (~700 tokens out) already take half a minute.
-pub const MAX_INPUT_WORDS: u32 = 500;
 
 const OPEN: &str = "<transcript>";
 const CLOSE: &str = "</transcript>";
@@ -115,25 +115,62 @@ const EXAMPLES: &[Example] = &[
     },
 ];
 
-fn style_rule(style: WritingStyle, group_type: GroupType) -> Option<&'static str> {
-    match (style, group_type) {
+/// Shown only when the transcript has placeholders.
+const PLACEHOLDER_EXAMPLE: Example = Example {
+    input: "So you can book a time with me here [[1]], or, you know, just call me.",
+    light: "You can book a time with me here [[1]], or just call me.",
+    medium: "Book a time with me here [[1]] or call me.",
+};
+
+fn style_rule(style: WritingStyle, group_type: GroupType) -> String {
+    let rule = match style {
+        WritingStyle::Formal => "Write in a formal tone: full sentences, capitals and punctuation.",
+        WritingStyle::Casual => "Write in a casual tone with light punctuation.",
+        WritingStyle::VeryCasual => {
+            "Write in a very casual tone, like a text message: start sentences in lowercase \
+(names keep their capitals) and leave out the final period."
+        }
+        WritingStyle::Excited => "Write in an upbeat, excited tone and end with an exclamation mark.",
+    };
+    let extra = match (style, group_type) {
         (WritingStyle::Formal, GroupType::Email) => {
-            Some("- Write in a formal tone. Put a greeting and a sign-off on their own lines.")
+            " Put a greeting and a sign-off on their own lines."
         }
-        (WritingStyle::Formal, _) => None,
-        (WritingStyle::Casual, _) => Some("- Keep a casual tone with light punctuation."),
-        (WritingStyle::VeryCasual, _) => {
-            Some("- Keep a very casual tone with light punctuation, like a text message.")
+        (WritingStyle::Casual, GroupType::Messages) => {
+            " A short message ends without a final period."
         }
-        (WritingStyle::Excited, _) => Some("- Keep an upbeat, enthusiastic tone."),
+        _ => "",
+    };
+    format!("- {rule}{extra}")
+}
+
+fn group_type_rule(group_type: GroupType) -> &'static str {
+    match group_type {
+        GroupType::Messages => "- The text is a chat message.",
+        GroupType::Email => "- The text is an email.",
+        GroupType::Writing => "- The text is for a document.",
+        GroupType::Developer => "- The text goes into a code editor or terminal.",
     }
+}
+
+fn placeholder_rule(placeholders: &[String]) -> Option<String> {
+    let (last, rest) = placeholders.split_last()?;
+    let names = if rest.is_empty() {
+        format!("{last} stands")
+    } else {
+        format!("{} and {last} stand", rest.join(", "))
+    };
+    Some(format!(
+        "- {names} for text the speaker inserted, such as a link or an address. Keep each exactly as written, once."
+    ))
 }
 
 fn wrap(text: &str) -> String {
     format!("{OPEN}\n{text}\n{CLOSE}")
 }
 
-/// Builds the prompt for `req`.
+/// Builds the prompt for `req`. The examples' answers follow the Style, so
+/// they show the model what it means.
 pub fn build_prompt(req: &PolishRequest) -> ChatPrompt {
     let mut system = format!("{SYSTEM_INTRO}\n\nRules:\n");
     system.push_str(match req.level {
@@ -141,27 +178,35 @@ pub fn build_prompt(req: &PolishRequest) -> ChatPrompt {
         CleanupLevel::None | CleanupLevel::Light => LIGHT_RULES,
     });
     system.push('\n');
-    if let Some(rule) = style_rule(req.style, req.group_type) {
-        system.push_str(rule);
-        system.push('\n');
-    }
+    system.push_str(&style_rule(req.style, req.group_type));
+    system.push('\n');
+    system.push_str(group_type_rule(req.group_type));
+    system.push('\n');
     let vocabulary = vocabulary_list(&req.vocabulary);
     if !vocabulary.is_empty() {
         system.push_str("- Spell these words exactly like this: ");
         system.push_str(&vocabulary);
         system.push_str(".\n");
     }
+    if let Some(rule) = placeholder_rule(&req.placeholders) {
+        system.push_str(&rule);
+        system.push('\n');
+    }
     system.push_str(COMMON_RULES);
 
+    let placeholder_example = (!req.placeholders.is_empty()).then_some(&PLACEHOLDER_EXAMPLE);
     let examples = EXAMPLES
         .iter()
-        .map(|e| Exchange {
-            user: wrap(e.input),
-            assistant: match req.level {
+        .chain(placeholder_example)
+        .map(|e| {
+            let answer = match req.level {
                 CleanupLevel::Medium => e.medium,
                 CleanupLevel::None | CleanupLevel::Light => e.light,
+            };
+            Exchange {
+                user: wrap(e.input),
+                assistant: style::apply_style(answer, req.style, req.group_type),
             }
-            .to_owned(),
         })
         .collect();
 
@@ -199,53 +244,36 @@ pub fn max_tokens(text: &str, reasoning_model: bool) -> u32 {
     }
 }
 
-/// Words that suggest the model has work to do even in short text.
-const EDIT_CUES: &[&str] = &[
-    "like",
-    "so",
-    "basically",
-    "actually",
-    "mean",
-    "scratch",
-    "never",
-    "wait",
-    "sorry",
-    "no",
-    "first",
-    "second",
-    "know",
-    "kind",
-    "sort",
-    "literally",
-    "eigentlich",
-    "also",
-    "quatsch",
-    "nein",
-    "bueno",
-    "digo",
-    "perdón",
-    "sea",
-    "bon",
-    "enfin",
-];
-
 /// Long dictations go to the model in pieces of about this many words:
 /// small models copy a long input unchanged instead of editing it.
 pub const CHUNK_WORDS: u32 = 50;
+
+/// A part without a sentence end is cut between words at this length.
+pub const MAX_PART_WORDS: u32 = 200;
 
 /// Splits `text` at sentence ends into pieces of about [`CHUNK_WORDS`],
 /// to be polished one at a time and joined as paragraphs.
 pub fn split_for_polish(text: &str) -> Vec<&str> {
     let mut chunks = Vec::new();
     let mut start = 0;
+    let (mut words, mut in_word) = (0, false);
     let mut chars = text.char_indices().peekable();
     while let Some((i, c)) = chars.next() {
+        if c.is_whitespace() {
+            if in_word && words >= MAX_PART_WORDS {
+                chunks.push(&text[start..i]);
+                (start, words) = (i, 0);
+            }
+            in_word = false;
+        } else if !in_word {
+            (in_word, words) = (true, words + 1);
+        }
         let next_is_space = chars.peek().is_none_or(|(_, n)| n.is_whitespace());
         let sentence_end = c == '\n' || (matches!(c, '.' | '?' | '!') && next_is_space);
         let end = i + c.len_utf8();
         if sentence_end && count_words(&text[start..end]) >= CHUNK_WORDS {
             chunks.push(&text[start..end]);
-            start = end;
+            (start, words) = (end, 0);
         }
     }
     let rest = &text[start..];
@@ -265,31 +293,48 @@ pub fn split_for_polish(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Whether `text` is worth the model's latency. One- and two-word inputs
-/// never are; short text that already looks clean isn't either.
+/// Whether `text` is worth the model's latency: one- and two-word
+/// dictations never are.
 pub fn should_polish(text: &str, level: CleanupLevel) -> bool {
-    if level == CleanupLevel::None {
-        return false;
+    level != CleanupLevel::None && count_words(text) > 2
+}
+
+/// How the `n`th protected Snippet expansion (from 1) stands in the text the
+/// model sees.
+pub fn placeholder(n: usize) -> String {
+    format!("[[{n}]]")
+}
+
+/// The placeholders in `text`, in order.
+pub fn placeholders_in(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(start) = text[from..].find("[[").map(|i| from + i) {
+        let after = &text[start + 2..];
+        let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if digits > 0 && after[digits..].starts_with("]]") {
+            let end = start + 2 + digits + 2;
+            found.push(&text[start..end]);
+            from = end;
+        } else {
+            from = start + 1;
+        }
     }
-    let words = count_words(text);
-    if words <= 2 {
-        return false;
+    found
+}
+
+/// Every placeholder the model was given must come back exactly once and
+/// unchanged, and no other may appear.
+pub fn check_placeholders(placeholders: &[String], output: &str) -> Result<(), RejectReason> {
+    let mut found = placeholders_in(output);
+    found.sort_unstable();
+    let mut wanted: Vec<&str> = placeholders.iter().map(String::as_str).collect();
+    wanted.sort_unstable();
+    if found == wanted {
+        Ok(())
+    } else {
+        Err(RejectReason::Placeholder)
     }
-    if words > 12 {
-        return true;
-    }
-    let trimmed = text.trim();
-    let capitalised = trimmed.chars().next().is_some_and(|c| !c.is_lowercase());
-    let terminated = trimmed.ends_with(['.', '?', '!']);
-    let lower = trimmed.to_lowercase();
-    let list = word_list(&lower);
-    let has_cue = list.iter().any(|w| EDIT_CUES.contains(&w.as_str()));
-    // "We should, we need to…": a word back within three is a repeat or a false start.
-    let repeats = list
-        .iter()
-        .enumerate()
-        .any(|(i, w)| list[i + 1..].iter().take(3).any(|next| next == w));
-    !(capitalised && terminated && !has_cue && !repeats && !trimmed.contains('\n'))
 }
 
 /// Why a polished text was thrown away in favour of the rule-based one.
@@ -305,6 +350,8 @@ pub enum RejectReason {
     NewWords(usize),
     #[error("the output shares too few words with the input")]
     Rewritten,
+    #[error("the output lost or changed a snippet placeholder")]
+    Placeholder,
 }
 
 /// Checks a sanitised polish against its input; the caller keeps the
@@ -513,6 +560,7 @@ mod tests {
             style: WritingStyle::Formal,
             group_type: GroupType::Writing,
             vocabulary: vec![],
+            placeholders: vec![],
             reasoning_model: false,
         }
     }
@@ -549,7 +597,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_differs_by_level_style_and_vocabulary() {
+    fn prompt_differs_by_level_and_vocabulary() {
         let light = build_prompt(&request("hello there my friend", CleanupLevel::Light));
         let medium = build_prompt(&request("hello there my friend", CleanupLevel::Medium));
         assert!(medium.system.contains("Reword for clarity"));
@@ -557,24 +605,81 @@ mod tests {
         assert_ne!(light.examples, medium.examples);
 
         let mut req = request("hello", CleanupLevel::Light);
-        req.style = WritingStyle::VeryCasual;
         req.vocabulary = vec![
             "Tauri".into(),
             " tauri ".into(),
             "Kubernetes".into(),
             String::new(),
         ];
-        let prompt = build_prompt(&req);
-        assert!(prompt.system.contains("very casual"));
         assert!(
-            prompt
+            build_prompt(&req)
                 .system
                 .contains("exactly like this: Tauri, Kubernetes.")
         );
+    }
 
-        req.style = WritingStyle::Formal;
-        req.group_type = GroupType::Email;
-        assert!(build_prompt(&req).system.contains("greeting"));
+    #[test]
+    fn the_style_and_group_type_shape_the_rules_and_the_examples() {
+        let prompt = |style, group_type| {
+            let mut req = request("hello there my friend", CleanupLevel::Light);
+            req.style = style;
+            req.group_type = group_type;
+            build_prompt(&req)
+        };
+        let first_answer = |p: &ChatPrompt| p.examples[0].assistant.clone();
+
+        let very_casual = prompt(WritingStyle::VeryCasual, GroupType::Messages);
+        assert!(very_casual.system.contains("lowercase"));
+        assert!(very_casual.system.contains("chat message"));
+        assert_eq!(
+            first_answer(&very_casual),
+            "we should meet at 3 at the cafe, the one on Main Street"
+        );
+
+        let excited = prompt(WritingStyle::Excited, GroupType::Writing);
+        assert!(excited.system.contains("exclamation mark"));
+        assert!(excited.system.contains("document"));
+        assert_eq!(
+            first_answer(&excited),
+            "We should meet at 3 at the cafe, the one on Main Street!"
+        );
+
+        let casual = prompt(WritingStyle::Casual, GroupType::Messages);
+        assert!(casual.system.contains("casual tone"));
+        assert_eq!(
+            first_answer(&casual),
+            "We should meet at 3 at the cafe, the one on Main Street"
+        );
+
+        let formal_email = prompt(WritingStyle::Formal, GroupType::Email);
+        assert!(formal_email.system.contains("formal tone"));
+        assert!(formal_email.system.contains("greeting"));
+        assert!(formal_email.system.contains("an email"));
+        assert_eq!(
+            first_answer(&formal_email),
+            "We should meet at 3 at the cafe, the one on Main Street."
+        );
+
+        let developer = prompt(WritingStyle::Formal, GroupType::Developer);
+        assert!(developer.system.contains("code editor or terminal"));
+        assert!(!developer.system.contains("greeting"));
+    }
+
+    #[test]
+    fn placeholders_are_named_in_the_rules_and_shown_in_an_example() {
+        let mut req = request("so book a time here [[1]] or call me", CleanupLevel::Light);
+        let without = build_prompt(&req);
+        assert!(!without.system.contains("[["));
+        assert!(without.examples.iter().all(|e| !e.user.contains("[[")));
+
+        req.placeholders = vec!["[[1]]".into(), "[[2]]".into()];
+        let with = build_prompt(&req);
+        assert!(with.system.contains("[[1]] and [[2]]"), "{}", with.system);
+        assert!(
+            with.examples
+                .iter()
+                .any(|e| e.user.contains("[[1]]") && e.assistant.contains("[[1]]"))
+        );
     }
 
     #[test]
@@ -600,44 +705,57 @@ mod tests {
         // A short tail joins the chunk before it.
         let text = format!("{}Tail here.", sentence.repeat(CHUNK_WORDS as usize / 10));
         assert_eq!(split_for_polish(&text), vec![text.trim()]);
-        // No sentence end: one chunk.
-        assert_eq!(split_for_polish(&"word ".repeat(200)).len(), 1);
+        // No sentence end: cut between words at the limit.
+        assert_eq!(split_for_polish(&"word ".repeat(150)).len(), 1);
+        let unpunctuated = "word ".repeat(450);
+        let chunks = split_for_polish(&unpunctuated);
+        assert_eq!(
+            chunks.iter().map(|c| count_words(c)).collect::<Vec<_>>(),
+            [MAX_PART_WORDS, MAX_PART_WORDS, 50]
+        );
     }
 
     #[test]
-    fn should_polish_skips_tiny_and_clean_text() {
+    fn only_one_and_two_word_dictations_skip_polish() {
         assert!(!should_polish("Hello", CleanupLevel::Light));
         assert!(!should_polish("thanks bob", CleanupLevel::Light));
-        assert!(!should_polish(
-            "I'll be there in ten minutes.",
-            CleanupLevel::Light
-        ));
-        assert!(!should_polish(
-            "Can we talk tomorrow morning?",
-            CleanupLevel::Medium
-        ));
+        assert!(!should_polish("Thanks, \u{F0000}.", CleanupLevel::Light));
         assert!(!should_polish(
             "send the report today please",
             CleanupLevel::None
         ));
-
+        // Text that already reads cleanly still goes to the model.
         assert!(should_polish(
-            "i'll be there in ten minutes",
+            "I'll be there in ten minutes.",
             CleanupLevel::Light
+        ));
+        assert!(should_polish(
+            "Can we talk tomorrow morning?",
+            CleanupLevel::Medium
         ));
         assert!(should_polish("Meet at 2, actually 3.", CleanupLevel::Light));
-        assert!(should_polish(
-            "I think the the plan works.",
-            CleanupLevel::Light
-        ));
-        assert!(should_polish(
-            "So we need eggs and milk.",
-            CleanupLevel::Light
-        ));
-        assert!(should_polish(
-            "This sentence is long enough that the model should always get a look at it.",
-            CleanupLevel::Light
-        ));
+        assert!(should_polish(&"word ".repeat(800), CleanupLevel::Light));
+    }
+
+    #[test]
+    fn every_placeholder_must_come_back_once_and_unchanged() {
+        let kept = ["[[1]]".to_owned(), "[[2]]".to_owned()];
+        let cases: &[(&str, Result<(), RejectReason>)] = &[
+            ("Here is [[1]] and [[2]].", Ok(())),
+            ("[[2]] comes first, then [[1]]", Ok(())),
+            ("Here is [[1]] and the link.", Err(RejectReason::Placeholder)),
+            ("Here is [[1]] and [ [2] ].", Err(RejectReason::Placeholder)),
+            ("Here is [[1]], [[1]] and [[2]].", Err(RejectReason::Placeholder)),
+            ("Here is [[1]], [[2]] and [[3]].", Err(RejectReason::Placeholder)),
+        ];
+        for (output, want) in cases {
+            assert_eq!(check_placeholders(&kept, output), *want, "{output:?}");
+        }
+        assert_eq!(check_placeholders(&[], "No snippets here."), Ok(()));
+        assert_eq!(
+            check_placeholders(&[], "Invented [[1]]."),
+            Err(RejectReason::Placeholder)
+        );
     }
 
     #[test]

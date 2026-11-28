@@ -5,16 +5,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tw_core::text::count_words;
 use tw_core::text::polish::{
-    MAX_INPUT_WORDS, PolishRequest, RejectReason, build_prompt, is_acceptable, sanitize_output,
-    should_polish, split_for_polish,
+    PolishRequest, RejectReason, build_prompt, check_placeholders, is_acceptable,
+    sanitize_output, should_polish, split_for_polish,
 };
 
 use crate::client::{CancelHandle, LlmClient, LlmError};
 use crate::protocol::{Completion, Done, ErrorKind, Message, Role};
 
-/// Enough for the prompt, [`MAX_INPUT_WORDS`] of input and its output, while
+/// Enough for the prompt, one part of a dictation and its output, while
 /// keeping the context's memory small.
 pub const DEFAULT_CONTEXT: u32 = 4096;
 const TEMPERATURE: f32 = 0.0;
@@ -42,7 +41,7 @@ impl ModelSpec {
 
 #[derive(Debug, thiserror::Error)]
 pub enum PolishError {
-    /// Too short or already clean to be worth the latency.
+    /// Too short to be worth the latency.
     #[error("nothing to polish")]
     Skipped,
     #[error("no language model selected")]
@@ -161,9 +160,6 @@ impl LlmPolisher {
         if !should_polish(&request.text, request.level) {
             return Err(PolishError::Skipped);
         }
-        if count_words(&request.text) > MAX_INPUT_WORDS {
-            return Err(PolishError::TooLong);
-        }
         let mut state = self.lock();
         self.cancelled.store(false, Ordering::SeqCst);
         let model = state.model.clone().ok_or(PolishError::NoModel)?;
@@ -181,13 +177,21 @@ impl LlmPolisher {
             }
             let piece = PolishRequest {
                 text: chunk.to_owned(),
+                placeholders: request
+                    .placeholders
+                    .iter()
+                    .filter(|p| chunk.contains(p.as_str()))
+                    .cloned()
+                    .collect(),
                 ..request.clone()
             };
             let done = complete(&mut state.client, &piece);
             state.last_used = Instant::now();
             let done = done?;
             let text = sanitize_output(&done.text);
-            match is_acceptable(chunk, &text, request.level) {
+            let checked = is_acceptable(chunk, &text, request.level)
+                .and_then(|()| check_placeholders(&piece.placeholders, &text));
+            match checked {
                 Ok(()) => parts.push(text),
                 Err(reason) => {
                     rejected.get_or_insert((reason, done.text.clone()));
@@ -310,6 +314,7 @@ mod tests {
             style: WritingStyle::Formal,
             group_type: GroupType::Writing,
             vocabulary: vec![],
+            placeholders: vec![],
             reasoning_model: false,
         }
     }
@@ -321,9 +326,10 @@ mod tests {
             polisher.polish(&request("ok")),
             Err(PolishError::Skipped)
         ));
+        // Long text is polished in parts, not refused.
         assert!(matches!(
             polisher.polish(&request(&"so like ".repeat(400))),
-            Err(PolishError::TooLong)
+            Err(PolishError::NoModel)
         ));
         assert!(matches!(
             polisher.polish(&request("so like we should meet at two")),

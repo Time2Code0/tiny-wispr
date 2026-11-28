@@ -1,6 +1,6 @@
-//! One dictation's audio to the text to insert (spec §3): trim silence →
-//! speech? → Whisper → rule-based formatting → polish → dictionary, snippets
-//! and style.
+//! One dictation's audio to the text to insert: trim silence → speech? →
+//! Whisper → the cleanup order of ADR 0001 (Basic cleanup, dictionary,
+//! snippets, Polish, dictionary again).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -8,7 +8,6 @@ use tw_core::Settings;
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
 use tw_core::groups;
 use tw_core::settings::Languages;
-use tw_core::text::CleanupLevel;
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::polish::PolishRequest;
 use tw_stt::{SttError, TranscribeOptions};
@@ -97,10 +96,10 @@ pub fn transcribe_options(settings: &Settings, vocabulary: &[String]) -> Transcr
     }
 }
 
-/// Whisper's cleaned text to the text to insert: rule-based formatting,
-/// polish when a language model is selected (keeping the rule-based text if
-/// it fails), then dictionary, snippets and style. Returns the text and the
-/// number of fixes made.
+/// Whisper's cleaned text to the text to insert: everything before Polish,
+/// then Polish part by part when a language model is selected, then the
+/// steps after it. A part the model fails on gets the Style rules instead.
+/// Returns the text and the number of fixes made.
 pub fn format(
     polisher: &dyn Polisher,
     settings: &Settings,
@@ -109,24 +108,25 @@ pub fn format(
     vocabulary: Vec<String>,
     polish_started: &dyn Fn(),
 ) -> (String, u32) {
-    let before = pipeline::before_polish_with_fixes(raw, ctx);
-    let mut text = before.text;
-    if settings.cleanup_level != CleanupLevel::None && polisher.active(settings) {
+    let prepared = pipeline::prepare(raw, ctx);
+    let base = PolishRequest {
+        text: String::new(),
+        level: ctx.level,
+        style: ctx.style,
+        group_type: ctx.group_type,
+        vocabulary,
+        placeholders: Vec::new(),
+        reasoning_model: false,
+    };
+    let requests = prepared.requests(&base);
+    let answers: Vec<Option<String>> = if !requests.is_empty() && polisher.active(settings) {
         polish_started();
-        let request = PolishRequest {
-            text: text.clone(),
-            level: ctx.level,
-            style: ctx.style,
-            group_type: ctx.group_type,
-            vocabulary,
-            reasoning_model: false,
-        };
-        if let Some(polished) = polisher.polish(&request) {
-            text = polished;
-        }
-    }
-    let after = pipeline::after_polish_with_fixes(&text, ctx);
-    (after.text, before.fixes.total() + after.fixes.total())
+        requests.iter().map(|r| polisher.polish(r)).collect()
+    } else {
+        Vec::new()
+    };
+    let done = prepared.finish(&answers, ctx);
+    (done.text, done.fixes.total())
 }
 
 /// Auto-detect, one forced language, or detection among the chosen ones.

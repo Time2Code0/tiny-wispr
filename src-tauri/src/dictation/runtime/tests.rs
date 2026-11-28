@@ -15,14 +15,15 @@ use tw_core::dictation::machine::{Event, Instant, Problem, Sound};
 use tw_core::dictation::{NoticeActionKind, NoticeKind};
 use tw_core::history::{HistoryRetention, HistoryStore};
 use tw_core::hotkey::HotkeyAction::{Cancel, HandsFree, PushToTalk};
-use tw_core::text::AppInfo;
+use tw_core::text::polish::PolishRequest;
+use tw_core::text::{AppInfo, DictionaryEntry, Snippet};
 use tw_core::{DictationPhase, DictationState, Settings};
 use tw_models::Inventory;
 use tw_stt::{Result as SttResult, SttError, TranscribeOptions, Transcriber, Transcript};
 
 use super::*;
 use crate::dictation::engine::WhisperModels;
-use crate::dictation::{AudioSource, Desktop, NoPolish, Sink, Transcribers};
+use crate::dictation::{AudioSource, Desktop, NoPolish, Polisher, Sink, Transcribers};
 use crate::events::HotkeyCapture;
 use crate::state::{AppPaths, Data};
 use crate::store::HistoryFile;
@@ -146,6 +147,38 @@ impl Desktop for FakeDesktop {
     }
 }
 
+type Answer = Box<dyn Fn(&PolishRequest) -> Option<String> + Send + Sync>;
+
+/// A language model that records every request and answers from a script.
+struct FakePolisher {
+    requests: Mutex<Vec<PolishRequest>>,
+    answer: Answer,
+}
+
+impl FakePolisher {
+    fn new(answer: impl Fn(&PolishRequest) -> Option<String> + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            requests: Mutex::new(Vec::new()),
+            answer: Box::new(answer),
+        })
+    }
+
+    fn requests(&self) -> Vec<PolishRequest> {
+        lock(&self.requests).clone()
+    }
+}
+
+impl Polisher for FakePolisher {
+    fn active(&self, _settings: &Settings) -> bool {
+        true
+    }
+
+    fn polish(&self, request: &PolishRequest) -> Option<String> {
+        lock(&self.requests).push(request.clone());
+        (self.answer)(request)
+    }
+}
+
 #[derive(Default)]
 struct FakeSink {
     states: Mutex<Vec<DictationState>>,
@@ -178,6 +211,7 @@ struct Setup {
     text: &'static str,
     gate: Option<Receiver<()>>,
     fail_insert: bool,
+    polisher: Option<Arc<dyn Polisher>>,
 }
 
 impl Default for Setup {
@@ -189,6 +223,7 @@ impl Default for Setup {
             text: " Hello world.",
             gate: None,
             fail_insert: false,
+            polisher: None,
         }
     }
 }
@@ -224,7 +259,7 @@ impl Harness {
             data: Arc::clone(&data),
             transcribers,
             desktop: Arc::clone(&desktop) as Arc<dyn Desktop>,
-            polisher: Arc::new(NoPolish),
+            polisher: setup.polisher.unwrap_or_else(|| Arc::new(NoPolish)),
             sink: Arc::clone(&sink) as Arc<dyn Sink>,
             keys: Arc::new(Keys::default()),
         };
@@ -278,6 +313,13 @@ impl Harness {
 
     fn notice(&self) -> Option<NoticeKind> {
         self.view().notice.map(|n| n.kind)
+    }
+
+    /// One dictation of the transcript, returning what was pasted.
+    fn dictate(&mut self) -> String {
+        self.hold_and_release();
+        self.pump_until("insertion", |h| !h.inserted().is_empty());
+        self.inserted().join("")
     }
 
     /// Feeds messages until the audio thread reports the microphone open.
@@ -380,6 +422,145 @@ fn the_frontmost_apps_group_style_reaches_the_pasted_text() {
         h.pump_until("insertion", |h| !h.inserted().is_empty());
         assert_eq!(h.inserted(), vec![expected], "{frontmost:?}");
     }
+}
+
+fn word(word: &str, misspelling: Option<&str>) -> DictionaryEntry {
+    DictionaryEntry {
+        id: word.into(),
+        word: word.into(),
+        misspelling: misspelling.map(Into::into),
+        created_at: 1,
+    }
+}
+
+fn snippet(trigger: &str, expansion: &str) -> Snippet {
+    Snippet {
+        id: trigger.into(),
+        trigger: trigger.into(),
+        expansion: expansion.into(),
+        created_at: 1,
+    }
+}
+
+/// A dictation into Other, set to very casual so the Style rules are easy to
+/// tell from the model's answer.
+fn very_casual(text: &'static str, polisher: Arc<dyn Polisher>) -> Harness {
+    let h = Harness::new(Setup {
+        text,
+        polisher: Some(polisher),
+        ..Setup::default()
+    });
+    h.data
+        .settings
+        .update(|s| {
+            s.app_groups
+                .set_style(tw_core::groups::OTHER_GROUP_ID, tw_core::WritingStyle::VeryCasual)
+                .unwrap();
+        })
+        .unwrap();
+    h
+}
+
+#[test]
+fn with_a_model_the_answer_is_pasted_and_no_style_rule_runs_after_it() {
+    use tw_core::groups::GroupType;
+    let model = FakePolisher::new(|_| Some("Okay, we ship it on Friday.".into()));
+    let mut h = very_casual(" So we ship it on Friday.", model.clone());
+    assert_eq!(h.dictate(), "Okay, we ship it on Friday.");
+    let requests = model.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].text, "So we ship it on Friday.");
+    assert_eq!(requests[0].style, tw_core::WritingStyle::VeryCasual);
+    assert_eq!(requests[0].group_type, GroupType::Writing);
+}
+
+#[test]
+fn a_rejected_answer_pastes_the_text_before_polish_with_the_style_rules() {
+    let model = FakePolisher::new(|_| None);
+    let mut h = very_casual(" Um, so we ship it on Friday.", model.clone());
+    assert_eq!(h.dictate(), "so we ship it on Friday");
+    assert_eq!(model.requests().len(), 1);
+}
+
+#[test]
+fn snippet_expansions_reach_the_model_as_placeholders_and_come_back_exactly() {
+    let model = FakePolisher::new(|r| Some(format!("Book a time here: {}.", r.placeholders[0])));
+    let mut h = very_casual(" Book a time here, calendar link.", model.clone());
+    h.data
+        .snippets
+        .update(|s| s.push(snippet("calendar link", "https://cal.example.com/Amelia")))
+        .unwrap();
+    assert_eq!(h.dictate(), "Book a time here: https://cal.example.com/Amelia.");
+    let request = &model.requests()[0];
+    assert_eq!(request.placeholders.len(), 1);
+    assert!(request.text.contains(&request.placeholders[0]), "{request:?}");
+    assert!(!request.text.contains("cal.example.com"), "{request:?}");
+}
+
+#[test]
+fn a_lost_placeholder_pastes_the_text_before_polish_with_the_style_rules() {
+    let model = FakePolisher::new(|r| Some(r.text.replace(&r.placeholders[0], "my calendar")));
+    let mut h = very_casual(" Book a time here, calendar link.", model.clone());
+    h.data
+        .snippets
+        .update(|s| s.push(snippet("calendar link", "https://cal.example.com/Amelia")))
+        .unwrap();
+    assert_eq!(h.dictate(), "book a time here, https://cal.example.com/Amelia");
+}
+
+#[test]
+fn a_dictation_that_is_only_a_snippet_trigger_skips_the_model() {
+    let model = FakePolisher::new(|_| Some("Wrong.".into()));
+    let mut h = very_casual(" Calendar link.", model.clone());
+    h.data
+        .snippets
+        .update(|s| s.push(snippet("calendar link", "https://cal.example.com/Amelia")))
+        .unwrap();
+    assert_eq!(h.dictate(), "https://cal.example.com/Amelia");
+    assert!(model.requests().is_empty());
+}
+
+#[test]
+fn one_and_two_word_dictations_skip_the_model() {
+    let model = FakePolisher::new(|_| Some("Wrong.".into()));
+    let mut h = very_casual(" Thanks, Anna.", model.clone());
+    assert_eq!(h.dictate(), "thanks, Anna");
+    assert!(model.requests().is_empty());
+}
+
+#[test]
+fn dictionary_corrections_run_before_and_after_the_model() {
+    let model = FakePolisher::new(|r| Some(r.text.replace("Wispr", "Whisper")));
+    let mut h = very_casual(" I use tiny whisper every day.", model.clone());
+    h.data
+        .dictionary
+        .update(|d| d.push(word("Tiny Wispr", Some("tiny whisper"))))
+        .unwrap();
+    assert_eq!(h.dictate(), "I use Tiny Wispr every day.");
+    assert_eq!(model.requests()[0].text, "I use Tiny Wispr every day.");
+}
+
+#[test]
+fn long_dictations_are_polished_part_by_part() {
+    let sentence = "The garden project is on schedule and the new benches arrive on Tuesday morning. ";
+    let text: &'static str = String::leak(format!(" {}", sentence.repeat(50)));
+    // Every second part is rejected and falls back on its own.
+    let calls = Arc::new(Mutex::new(0));
+    let counter = Arc::clone(&calls);
+    let model = FakePolisher::new(move |r| {
+        let mut n = lock(&counter);
+        *n += 1;
+        (*n % 2 == 1).then(|| r.text.to_uppercase())
+    });
+    let mut h = very_casual(text, model.clone());
+    let pasted = h.dictate();
+    let requests = model.requests();
+    assert!(requests.len() >= 10, "{} parts", requests.len());
+    let parts: Vec<&str> = pasted.split("\n\n").collect();
+    assert_eq!(parts.len(), requests.len());
+    assert!(parts[0].starts_with("THE GARDEN PROJECT"), "{:?}", parts[0]);
+    assert!(parts[1].starts_with("the garden project"), "{:?}", parts[1]);
+    assert_eq!(*lock(&calls), requests.len());
 }
 
 #[test]

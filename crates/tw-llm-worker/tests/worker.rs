@@ -329,6 +329,7 @@ fn polisher_cleans_text_and_unloads_when_idle() {
         style: WritingStyle::Formal,
         group_type: GroupType::Messages,
         vocabulary: vec![],
+        placeholders: vec![],
         reasoning_model: false,
     };
     let first = polisher.polish_timed(&request).unwrap();
