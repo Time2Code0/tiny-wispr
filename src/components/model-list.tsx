@@ -132,7 +132,7 @@ export function recommendedFirst(sections: ModelSection[]): ModelSection[] {
   return [{ groups: [pick], title: "Recommended" }, ...rest];
 }
 
-const LOCAL_STATE_ORDER =["downloading", "paused", "failed", "downloaded"];
+const LOCAL_STATE_ORDER = ["downloading", "paused", "failed", "downloaded"];
 
 /**
  * The file a row describes until the person picks another: the one in use,

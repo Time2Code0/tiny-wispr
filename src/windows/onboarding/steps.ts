@@ -160,3 +160,32 @@ export function adjacentStep(
   }
   return undefined;
 }
+
+export interface PrimaryAction {
+  label: string;
+  /** A line beside the button about what the choice means. */
+  note: string | null;
+  /** Shown as an outline button, because it passes over a choice. */
+  quiet: boolean;
+}
+
+/** The footer's main button on `step`. */
+export function primaryAction(
+  step: OnboardingStep,
+  { hasNext, llmModel }: { hasNext: boolean; llmModel: string | null }
+): PrimaryAction {
+  if (step === "polish" && !llmModel) {
+    return {
+      label: "Skip: basic cleanup only",
+      note: "You'd miss spelling and grammar fixes, styles and Command Mode.",
+      quiet: true,
+    };
+  }
+  let label = "Continue";
+  if (step === "welcome") {
+    label = "Get started";
+  } else if (!hasNext) {
+    label = "Finish";
+  }
+  return { label, note: null, quiet: false };
+}

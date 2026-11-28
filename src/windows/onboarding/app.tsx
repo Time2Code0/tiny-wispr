@@ -19,7 +19,14 @@ import { PermissionsStep } from "./step-permissions";
 import { ShortcutStep } from "./step-shortcut";
 import { TryItStep } from "./step-try-it";
 import { WelcomeStep } from "./step-welcome";
-import { adjacentStep, fill, STEPS, type StepContext, stepGate } from "./steps";
+import {
+  adjacentStep,
+  fill,
+  primaryAction,
+  STEPS,
+  type StepContext,
+  stepGate,
+} from "./steps";
 
 const INTERACTIVE =
   "button, a, input, textarea, select, [contenteditable], [role]";
@@ -211,14 +218,10 @@ function Onboarding({ settings }: { settings: Settings }) {
     [step]
   );
 
-  let primaryLabel = "Continue";
-  if (step === "welcome") {
-    primaryLabel = "Get started";
-  } else if (step === "polish" && !settings.llmModel) {
-    primaryLabel = "Skip for now";
-  } else if (!nextStep) {
-    primaryLabel = "Finish";
-  }
+  const action = primaryAction(step, {
+    hasNext: nextStep !== undefined,
+    llmModel: settings.llmModel,
+  });
 
   const values = {
     key: formatHotkey(settings.shortcuts.pushToTalk, platform),
@@ -297,18 +300,16 @@ function Onboarding({ settings }: { settings: Settings }) {
           aria-live="polite"
           className="ms-auto text-end text-foreground-muted text-xs"
         >
-          {gate.met ? null : gate.reason}
+          {gate.met ? action.note : gate.reason}
         </p>
         <Button
           disabled={!gate.met}
           loading={finishing}
           onClick={primary}
           type="button"
-          variant={
-            step === "polish" && !settings.llmModel ? "outline" : "default"
-          }
+          variant={action.quiet ? "outline" : "default"}
         >
-          {primaryLabel}
+          {action.label}
         </Button>
       </footer>
     </div>
