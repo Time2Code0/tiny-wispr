@@ -7,6 +7,7 @@ import {
   groupVariants,
   initialLanguages,
   modelSections,
+  recommendedFirst,
   withProgress,
 } from "@/components/model-list";
 import {
@@ -176,6 +177,37 @@ describe("modelSections", () => {
       "Imported",
     ]);
     expect(rowIds(sections)[1]).toEqual(["r1-1.5b", "r1-8b"]);
+  });
+});
+
+describe("recommendedFirst", () => {
+  it("lifts the recommended model above the others", () => {
+    const sections = recommendedFirst(modelSections(LANGUAGE, "any"));
+    expect(sections.map((section) => section.title)).toEqual([
+      null,
+      "Other models",
+      "Slower models that think before answering",
+    ]);
+    expect(rowIds(sections).slice(0, 2)).toEqual([
+      ["ministral-8b"],
+      ["llama-1b", "qwen-2b", "llama-3b", "ministral-3b", "qwen-4b"],
+    ]);
+  });
+
+  it("lifts the whole row when a compressed copy is the recommended one", () => {
+    const copy = VOICE.map((m) => ({
+      ...m,
+      recommended: m.id === "large-v3-turbo-q5_0",
+    }));
+    expect(rowIds(recommendedFirst(modelSections(copy, "any")))[0]).toEqual([
+      "large-v3-turbo",
+    ]);
+  });
+
+  it("leaves the list alone when nothing is recommended", () => {
+    const none = LANGUAGE.map((m) => ({ ...m, recommended: false }));
+    const sections = modelSections(none, "any");
+    expect(recommendedFirst(sections)).toEqual(sections);
   });
 });
 

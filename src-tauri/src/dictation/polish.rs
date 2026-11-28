@@ -12,8 +12,8 @@ use tw_models::Inventory;
 use super::Polisher;
 
 /// A loaded language model holds gigabytes of memory, so it is let go after
-/// this long without a dictation.
-const IDLE_UNLOAD: Duration = Duration::from_secs(300);
+/// this long without a dictation: as long as the voice model is kept.
+const IDLE_UNLOAD: Duration = super::engine::IDLE_LIMIT;
 
 pub struct LlmPolish {
     inventory: Inventory,
@@ -92,4 +92,14 @@ fn worker_path() -> PathBuf {
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join(name)))
         .unwrap_or_else(|| PathBuf::from(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_language_model_stays_loaded_ten_minutes_after_the_last_dictation() {
+        assert_eq!(IDLE_UNLOAD, Duration::from_secs(10 * 60));
+    }
 }

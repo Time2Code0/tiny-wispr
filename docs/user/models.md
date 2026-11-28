@@ -34,6 +34,8 @@ The numbers are approximate: the app shows the exact size next to each model.
 
 Optional. When one is selected and downloaded, each dictation is sent through it between the rule-based steps, and the pill says "Polishing". It adds a second or two.
 
+Setup recommends one for your computer and lists it first. If you skipped it there, pick one here at any time.
+
 - Without one, you still get spoken punctuation, filler removal, the dictionary, snippets and styles. Choose **No language model** on the Models page to turn polish off.
 - The catalog has small models in four families: Llama, Qwen, Ministral and DeepSeek (the DeepSeek models "think" first and are slower). Smaller ones are quick; larger ones write more carefully.
 - Very short dictations, short sentences that already read cleanly, and very long ones (over 500 words, which would take too long) skip the model. They're still cleaned up by the rule-based steps.
@@ -51,4 +53,4 @@ The "On this computer" list at the bottom of the page shows the space your model
 
 ## Switching
 
-Choose **Use** on a downloaded model. The change applies to the next dictation. A voice model stays in memory for 10 minutes after you last dictate and a language model for 5, then both are released so the app doesn't hold gigabytes while idle. The next dictation loads it again, which takes up to a second or two.
+Choose **Use** on a downloaded model. The change applies to the next dictation. The voice model and the language model stay in memory for 10 minutes after you last dictate, then both are released so the app doesn't hold gigabytes while idle. The next dictation loads it again, which takes up to a second or two.
