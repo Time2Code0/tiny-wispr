@@ -124,14 +124,14 @@ const PLACEHOLDER_EXAMPLE: Example = Example {
 
 fn style_rule(style: WritingStyle, group_type: GroupType) -> String {
     let rule = match style {
-        WritingStyle::Formal => "Write in a formal tone: full sentences, capitals and punctuation.",
-        WritingStyle::Casual => "Write in a casual tone with light punctuation.",
+        WritingStyle::Formal => "Tone: formal, with full sentences, capitals and punctuation.",
+        WritingStyle::Casual => "Tone: casual, with light punctuation.",
         WritingStyle::VeryCasual => {
-            "Write in a very casual tone, like a text message: start sentences in lowercase \
-(names keep their capitals) and leave out the final period."
+            "Tone: very casual, like a text message: sentences start in lowercase \
+(names keep their capitals) and there is no period at the end."
         }
         WritingStyle::Excited => {
-            "Write in an upbeat, excited tone and end with an exclamation mark."
+            "Tone: upbeat and excited, ending with an exclamation mark (!)."
         }
     };
     let extra = match (style, group_type) {
@@ -139,7 +139,7 @@ fn style_rule(style: WritingStyle, group_type: GroupType) -> String {
             " Put a greeting and a sign-off on their own lines."
         }
         (WritingStyle::Casual, GroupType::Messages) => {
-            " A short message ends without a final period."
+            " A short message has no period at the end."
         }
         _ => "",
     };
@@ -647,14 +647,14 @@ mod tests {
         );
 
         let casual = prompt(WritingStyle::Casual, GroupType::Messages);
-        assert!(casual.system.contains("casual tone"));
+        assert!(casual.system.contains("Tone: casual"));
         assert_eq!(
             first_answer(&casual),
             "We should meet at 3 at the cafe, the one on Main Street"
         );
 
         let formal_email = prompt(WritingStyle::Formal, GroupType::Email);
-        assert!(formal_email.system.contains("formal tone"));
+        assert!(formal_email.system.contains("Tone: formal"));
         assert!(formal_email.system.contains("greeting"));
         assert!(formal_email.system.contains("an email"));
         assert_eq!(

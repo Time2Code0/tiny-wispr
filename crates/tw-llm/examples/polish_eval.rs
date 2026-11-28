@@ -252,7 +252,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             name: "snippet: two expansions",
-            input: "Thanks for the call today, so here is the booking page [[1]], and like my address is [[2]] if you want to send the papers.",
+            input: "Thanks for the call today, so the booking page is [[1]], and like my address is [[2]] if you want to send the papers.",
             must: &["booking page", "[[1]]", "[[2]]", "papers"],
             placeholders: &["[[1]]", "[[2]]"],
             ..Case::default()
