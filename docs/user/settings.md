@@ -2,6 +2,8 @@
 
 Open Settings from the sidebar, the menu bar icon, or `⌘,`. It has four sections. Changes apply right away and are saved on your computer.
 
+How your text is written, including the style of each app group, is set on the Style page: see [Text, styles, dictionary and snippets](text-and-style.md#app-groups-and-styles).
+
 ## General
 
 ### Shortcuts

@@ -1,10 +1,15 @@
-import type { CleanupLevel, StyleCategory, WritingStyle } from "@/lib/ipc";
+import type {
+  AppGroup,
+  CleanupLevel,
+  StyleExample,
+  WritingStyle,
+} from "@/lib/ipc";
 
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { CleanupLevelCards } from "@/components/cleanup-level-cards";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Radio, RadioGroup } from "@/components/ui/radio-group";
 import {
   Select,
   SelectItem,
@@ -12,81 +17,97 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useIpcQuery } from "@/hooks/use-ipc-query";
-import { listModels, testPolish } from "@/lib/ipc";
-import { STYLE_CATEGORIES } from "@/lib/ipc/types";
+import {
+  listAppGroups,
+  listModels,
+  testPolish,
+  updateAppGroup,
+} from "@/lib/ipc";
 
 import { Page, Section } from "../page";
 import { hashFor } from "../route";
-import { CATEGORIES, STYLES, styleSample } from "../style/styles";
+import {
+  appsSummary,
+  GROUP_TYPES,
+  STYLE_ORDER,
+  STYLES,
+  styleSample,
+} from "../style/styles";
 import { useSavedSettings } from "../use-saved-settings";
 
 const SAVED_MS = 2000;
 const MODELS_EVENTS = ["models:changed"] as const;
 
-const CATEGORY_ITEMS = STYLE_CATEGORIES.map((value) => ({
-  label: CATEGORIES[value].label,
+const GROUPS_EVENTS = ["settings:changed"] as const;
+
+const STYLE_ITEMS = STYLE_ORDER.map((value) => ({
+  label: STYLES[value].label,
   value,
 }));
 
-const isCategory = (value: unknown): value is StyleCategory =>
-  STYLE_CATEGORIES.some((c) => c === value);
 const isStyle = (value: unknown): value is WritingStyle =>
   typeof value === "string" && value in STYLES;
 
-function StyleCards({
-  category,
-  value,
+function GroupCard({
+  group,
   onChange,
 }: {
-  category: StyleCategory;
-  onChange: (category: StyleCategory, style: WritingStyle) => void;
-  value: WritingStyle;
+  group: AppGroup;
+  onChange: (id: string, style: WritingStyle) => void;
 }) {
   const change = useCallback(
     (next: unknown) => {
       if (isStyle(next)) {
-        onChange(category, next);
+        onChange(group.id, next);
       }
     },
-    [category, onChange]
+    [group.id, onChange]
   );
   return (
-    <RadioGroup
-      aria-label={`Style for ${CATEGORIES[category].label.toLowerCase()}`}
-      className="grid grid-cols-3 gap-2"
-      onValueChange={change}
-      value={value}
-    >
-      {CATEGORIES[category].styles.map((style) => (
-        // biome-ignore lint/a11y/noLabelWithoutControl: the Radio inside is the control
-        <label
-          className="flex cursor-pointer flex-col gap-1 rounded-xl border bg-background px-3 py-2.5 transition-colors hover:bg-accent has-data-checked:border-foreground/40 has-data-checked:bg-background-muted motion-reduce:transition-none"
-          key={style}
-        >
-          <span className="flex items-center gap-2 font-medium text-foreground text-sm">
-            <Radio value={style} />
-            {STYLES[style].label}
-          </span>
-          <span className="text-foreground-muted text-xs">
-            {STYLES[style].description}
-          </span>
-          <span className="pt-1 font-redaction text-base text-foreground">
-            {styleSample(style, category)}
-          </span>
-        </label>
-      ))}
-    </RadioGroup>
+    <li className="flex flex-col gap-3 rounded-xl border bg-background px-4 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className="truncate font-medium text-foreground text-sm">
+            {group.name}
+          </h3>
+          <Badge size="sm" variant="secondary">
+            {GROUP_TYPES[group.groupType]}
+          </Badge>
+        </div>
+        <Select items={STYLE_ITEMS} onValueChange={change} value={group.style}>
+          <SelectTrigger
+            aria-label={`Style for ${group.name}`}
+            className="w-40"
+            size="sm"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            {STYLE_ITEMS.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </div>
+      <p className="font-redaction text-base text-foreground">
+        {styleSample(group.style, group.groupType)}
+      </p>
+      <p className="text-pretty text-foreground-muted text-xs">
+        {appsSummary(group)}
+      </p>
+    </li>
   );
 }
 
-function TryIt({ initialCategory }: { initialCategory: StyleCategory }) {
+function TryIt({ groups }: { groups: AppGroup[] }) {
   const inputId = useId();
   const [text, setText] = useState("");
-  const [category, setCategory] = useState<StyleCategory>(initialCategory);
-  const [result, setResult] = useState<string | null>(null);
+  const [groupId, setGroupId] = useState(groups[0]?.id ?? "other");
+  const [result, setResult] = useState<StyleExample | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -95,11 +116,15 @@ function TryIt({ initialCategory }: { initialCategory: StyleCategory }) {
       setText(event.target.value),
     []
   );
-  const changeCategory = useCallback((next: unknown) => {
-    if (isCategory(next)) {
-      setCategory(next);
+  const changeGroup = useCallback((next: unknown) => {
+    if (typeof next === "string") {
+      setGroupId(next);
     }
   }, []);
+  const groupItems = groups.map((group) => ({
+    label: group.name,
+    value: group.id,
+  }));
   const run = useCallback(
     async (event: React.FormEvent) => {
       event.preventDefault();
@@ -109,7 +134,7 @@ function TryIt({ initialCategory }: { initialCategory: StyleCategory }) {
       setPending(true);
       setError(null);
       try {
-        setResult(await testPolish(text, category));
+        setResult(await testPolish(text, groupId));
       } catch (caught) {
         setResult(null);
         setError(
@@ -119,7 +144,7 @@ function TryIt({ initialCategory }: { initialCategory: StyleCategory }) {
         setPending(false);
       }
     },
-    [category, text]
+    [groupId, text]
   );
 
   return (
@@ -140,15 +165,15 @@ function TryIt({ initialCategory }: { initialCategory: StyleCategory }) {
         />
         <div className="flex items-center justify-between gap-3">
           <Select
-            items={CATEGORY_ITEMS}
-            onValueChange={changeCategory}
-            value={category}
+            items={groupItems}
+            onValueChange={changeGroup}
+            value={groupId}
           >
             <SelectTrigger aria-label="Write it as" className="w-56" size="sm">
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
-              {CATEGORY_ITEMS.map((item) => (
+              {groupItems.map((item) => (
                 <SelectItem key={item.value} value={item.value}>
                   {item.label}
                 </SelectItem>
@@ -167,9 +192,14 @@ function TryIt({ initialCategory }: { initialCategory: StyleCategory }) {
       </form>
       <div aria-live="polite">
         {result === null ? null : (
-          <p className="whitespace-pre-wrap rounded-xl border bg-background-muted px-4 py-3 text-foreground text-sm">
-            {result}
-          </p>
+          <div className="flex flex-col gap-1.5 rounded-xl border bg-background-muted px-4 py-3">
+            <p className="whitespace-pre-wrap text-foreground text-sm">
+              {result.text}
+            </p>
+            <p className="text-foreground-muted text-xs">
+              Written for {result.groupName}, {STYLES[result.style].label}
+            </p>
+          </div>
         )}
         {error ? (
           <p className="text-destructive-foreground text-sm">{error}</p>
@@ -182,8 +212,9 @@ function TryIt({ initialCategory }: { initialCategory: StyleCategory }) {
 export function StylePage() {
   const { settings, save } = useSavedSettings();
   const models = useIpcQuery(listModels, MODELS_EVENTS);
-  const [tab, setTab] = useState<StyleCategory>("personal");
+  const groups = useIpcQuery(listAppGroups, GROUPS_EVENTS);
   const [saved, setSaved] = useState(0);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (saved === 0) {
@@ -197,19 +228,15 @@ export function StylePage() {
     (cleanupLevel: CleanupLevel) => save({ cleanupLevel }),
     [save]
   );
-  const changeStyle = useCallback(
-    (category: StyleCategory, style: WritingStyle) => {
-      if (!settings) {
-        return;
-      }
-      save({ styles: { ...settings.styles, [category]: style } });
+  const changeStyle = useCallback(async (id: string, style: WritingStyle) => {
+    try {
+      await updateAppGroup(id, { style });
+      setSaveError(null);
       setSaved(Date.now());
-    },
-    [save, settings]
-  );
-  const changeTab = useCallback((next: unknown) => {
-    if (isCategory(next)) {
-      setTab(next);
+    } catch (caught) {
+      setSaveError(
+        caught instanceof Error ? caught.message : "Couldn't save that."
+      );
     }
   }, []);
 
@@ -259,37 +286,22 @@ export function StylePage() {
             {saved ? "Saved" : ""}
           </span>
         }
-        description="Tiny Wispr matches the app you're dictating into."
-        title="Writing style"
+        description="Each app group has its own style. Tiny Wispr uses the group of the app you're dictating into, or Other."
+        title="App groups"
       >
-        <Tabs onValueChange={changeTab} value={tab}>
-          <TabsList className="self-start">
-            {STYLE_CATEGORIES.map((category) => (
-              <TabsTab key={category} value={category}>
-                {CATEGORIES[category].label}
-              </TabsTab>
+        {groups.data ? (
+          <ul className="flex flex-col gap-2">
+            {groups.data.map((group) => (
+              <GroupCard group={group} key={group.id} onChange={changeStyle} />
             ))}
-          </TabsList>
-          {STYLE_CATEGORIES.map((category) => (
-            <TabsPanel
-              className="flex flex-col gap-3 pt-3"
-              key={category}
-              value={category}
-            >
-              <StyleCards
-                category={category}
-                onChange={changeStyle}
-                value={settings.styles[category]}
-              />
-              <p className="text-pretty text-foreground-muted text-xs">
-                {CATEGORIES[category].apps}
-              </p>
-            </TabsPanel>
-          ))}
-        </Tabs>
+          </ul>
+        ) : null}
+        {saveError ? (
+          <p className="text-destructive-foreground text-sm">{saveError}</p>
+        ) : null}
       </Section>
 
-      <TryIt initialCategory={tab} />
+      {groups.data ? <TryIt groups={groups.data} /> : null}
     </Page>
   );
 }

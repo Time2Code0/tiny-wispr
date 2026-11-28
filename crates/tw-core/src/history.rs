@@ -487,7 +487,6 @@ impl HistoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::AppCategory;
 
     /// 2026-11-15 12:00 UTC.
     const NOW: Millis = 1_794_744_000_000;
@@ -518,7 +517,6 @@ mod tests {
         e.app = Some(AppInfo {
             name: name.into(),
             id: None,
-            category: AppCategory::Other,
         });
         e
     }

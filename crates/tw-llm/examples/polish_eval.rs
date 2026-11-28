@@ -14,8 +14,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use tw_core::groups::GroupType;
 use tw_core::text::polish::PolishRequest;
-use tw_core::text::{CleanupLevel, StyleCategory, WritingStyle, count_words};
+use tw_core::text::{CleanupLevel, WritingStyle, count_words};
 use tw_llm::{LlmPolisher, ModelSpec, PolishError};
 
 /// Catalog files and whether they are reasoning models.
@@ -44,7 +45,7 @@ struct Case {
     vocabulary: &'static [&'static str],
     /// `should_polish` must skip it.
     skipped: bool,
-    category: Option<StyleCategory>,
+    group_type: Option<GroupType>,
 }
 
 const RAMBLE: &str = "Okay, so I wanted to give everyone a quick update on the website project. So basically, like, \
@@ -229,7 +230,7 @@ fn cases() -> Vec<Case> {
             name: "email in email app",
             input: "Hi Sarah, just wanted to check if you got the contract, let me know, thanks, Tom.",
             must: &["Sarah", "contract", "Tom"],
-            category: Some(StyleCategory::Email),
+            group_type: Some(GroupType::Email),
             ..Case::default()
         },
         Case {
@@ -302,7 +303,7 @@ fn run_case(polisher: &LlmPolisher, case: &Case, level: CleanupLevel) -> Outcome
         text: case.input.into(),
         level,
         style: WritingStyle::Formal,
-        category: case.category.unwrap_or(StyleCategory::Other),
+        group_type: case.group_type.unwrap_or(GroupType::Writing),
         vocabulary: case.vocabulary.iter().map(|w| (*w).to_owned()).collect(),
         reasoning_model: false,
     };

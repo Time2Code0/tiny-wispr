@@ -6,8 +6,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{CleanupLevel, DictionaryEntry, Snippet, StyleCategory, WritingStyle};
+use super::{CleanupLevel, DictionaryEntry, Snippet, WritingStyle};
 use super::{dictionary, fillers, snippets, spoken, style};
+use crate::groups::GroupType;
 
 pub use super::dictionary::apply_dictionary;
 pub use super::fillers::remove_fillers;
@@ -20,7 +21,7 @@ pub use super::style::{apply_style, apply_style_with};
 pub struct PipelineContext<'a> {
     pub level: CleanupLevel,
     pub style: WritingStyle,
-    pub category: StyleCategory,
+    pub group_type: GroupType,
     pub dictionary: &'a [DictionaryEntry],
     pub snippets: &'a [Snippet],
 }
@@ -99,7 +100,8 @@ pub fn after_polish_with_fixes(text: &str, ctx: &PipelineContext<'_>) -> Process
     let text = if ctx.level == CleanupLevel::None {
         marked.text.clone()
     } else {
-        let styled = style::apply_style_with(&marked.text, ctx.style, ctx.category, ctx.dictionary);
+        let styled =
+            style::apply_style_with(&marked.text, ctx.style, ctx.group_type, ctx.dictionary);
         normalize_whitespace(&styled)
     };
     Processed {
@@ -178,14 +180,14 @@ mod tests {
     fn ctx<'a>(
         level: CleanupLevel,
         style: WritingStyle,
-        category: StyleCategory,
+        group_type: GroupType,
         dictionary: &'a [DictionaryEntry],
         snippets: &'a [Snippet],
     ) -> PipelineContext<'a> {
         PipelineContext {
             level,
             style,
-            category,
+            group_type,
             dictionary,
             snippets,
         }
@@ -194,7 +196,7 @@ mod tests {
     #[test]
     fn end_to_end() {
         use CleanupLevel::{Light, Medium, None as Raw};
-        use StyleCategory::{Email, Other, Personal, Work};
+        use GroupType::{Email, Messages, Writing};
         use WritingStyle::{Casual, Excited, Formal, VeryCasual};
         let dictionary = [
             entry("Kubernetes", Some("cooper netties"), 1),
@@ -205,41 +207,41 @@ mod tests {
             snippet("zoom link", "https://zoom.us/j/1  "),
             snippet("thx", "Thank you!"),
         ];
-        let cases: &[(CleanupLevel, WritingStyle, StyleCategory, &str, &str)] = &[
-            (Raw, Formal, Other, "um hello there", "um hello there"),
+        let cases: &[(CleanupLevel, WritingStyle, GroupType, &str, &str)] = &[
+            (Raw, Formal, Writing, "um hello there", "um hello there"),
             (
                 Raw,
                 Casual,
-                Personal,
+                Messages,
                 "Um, ask anna comma okay.",
                 "Um, ask Anna comma okay.",
             ),
-            (Raw, Formal, Other, "Zoom link.", "https://zoom.us/j/1  "),
+            (Raw, Formal, Writing, "Zoom link.", "https://zoom.us/j/1  "),
             (
                 Light,
                 Formal,
-                Other,
+                Writing,
                 "Um, hello comma how are you question mark",
                 "Hello, how are you?",
             ),
             (
                 Light,
                 Casual,
-                Personal,
+                Messages,
                 "Um, ask anna if she's free period",
                 "Ask Anna if she's free",
             ),
             (
                 Light,
                 VeryCasual,
-                Personal,
+                Messages,
                 "Hey anna. Are we still on for tonight?",
                 "hey Anna. are we still on for tonight?",
             ),
             (
                 Light,
                 Excited,
-                Work,
+                Messages,
                 "We, uh, deployed cooper netties period",
                 "We deployed Kubernetes!",
             ),
@@ -253,20 +255,20 @@ mod tests {
             (
                 Light,
                 Casual,
-                Work,
+                Messages,
                 "Here's the zoom link.",
                 "Here's the https://zoom.us/j/1  ",
             ),
-            (Light, Formal, Other, "My sig.", "Best,\nAmelia"),
+            (Light, Formal, Writing, "My sig.", "Best,\nAmelia"),
             (
                 Light,
                 Formal,
-                Other,
+                Writing,
                 "Fine  then , I   guess",
                 "Fine then, I guess.",
             ),
-            (Light, Formal, Other, "Thanks new line", "Thanks\n"),
-            (Light, Formal, Other, "Okay, thx.", "Okay, Thank you!"),
+            (Light, Formal, Writing, "Thanks new line", "Thanks\n"),
+            (Light, Formal, Writing, "Okay, thx.", "Okay, Thank you!"),
             (
                 Light,
                 Excited,
@@ -277,28 +279,28 @@ mod tests {
             (
                 Light,
                 Formal,
-                Other,
+                Writing,
                 "Er ist nach Hause gegangen",
                 "Er ist nach Hause gegangen.",
             ),
             (
                 Light,
                 Casual,
-                Personal,
+                Messages,
                 "So, uh, the the cooper netties cluster is down period",
                 "So the Kubernetes cluster is down",
             ),
             (
                 Light,
                 VeryCasual,
-                Personal,
+                Messages,
                 "Um, I'll call anna later period",
                 "I'll call Anna later",
             ),
             (
                 Raw,
                 Formal,
-                Other,
+                Writing,
                 "Ask anna about cooper netties",
                 "Ask Anna about Kubernetes",
             ),
@@ -312,32 +314,32 @@ mod tests {
             (
                 Medium,
                 Casual,
-                Work,
+                Messages,
                 "Can we, um, ship it today question mark",
                 "Can we ship it today?",
             ),
             (
                 Light,
                 Excited,
-                Work,
+                Messages,
                 "Um. We hit our target period",
                 "We hit our target!",
             ),
-            (Light, Formal, Other, "  hello   world  ", "hello world"),
+            (Light, Formal, Writing, "  hello   world  ", "hello world"),
             (
                 Light,
                 Formal,
-                Other,
+                Writing,
                 "Remove the comma after hello",
                 "Remove the comma after hello.",
             ),
         ];
-        for &(level, style, category, input, want) in cases {
-            let c = ctx(level, style, category, &dictionary, &snippets);
+        for &(level, style, group_type, input, want) in cases {
+            let c = ctx(level, style, group_type, &dictionary, &snippets);
             assert_eq!(
                 run(input, &c),
                 want,
-                "{level:?} {style:?} {category:?} {input:?}"
+                "{level:?} {style:?} {group_type:?} {input:?}"
             );
         }
     }
@@ -349,7 +351,7 @@ mod tests {
         let c = ctx(
             CleanupLevel::Light,
             WritingStyle::Formal,
-            StyleCategory::Other,
+            GroupType::Writing,
             &dictionary,
             &snippets,
         );
@@ -388,11 +390,11 @@ mod tests {
             WritingStyle::VeryCasual,
             WritingStyle::Excited,
         ] {
-            for category in StyleCategory::ALL {
-                let c = ctx(CleanupLevel::Light, style, category, &dictionary, &[]);
+            for group_type in GroupType::ALL {
+                let c = ctx(CleanupLevel::Light, style, group_type, &dictionary, &[]);
                 for input in inputs {
                     let once = run(input, &c);
-                    assert_eq!(run(&once, &c), once, "{style:?} {category:?} {input:?}");
+                    assert_eq!(run(&once, &c), once, "{style:?} {group_type:?} {input:?}");
                 }
             }
         }
@@ -403,7 +405,7 @@ mod tests {
         let c = ctx(
             CleanupLevel::Light,
             WritingStyle::Casual,
-            StyleCategory::Personal,
+            GroupType::Messages,
             &[],
             &[],
         );
@@ -424,7 +426,7 @@ mod tests {
         let c = ctx(
             CleanupLevel::Light,
             WritingStyle::Casual,
-            StyleCategory::Work,
+            GroupType::Messages,
             &dictionary,
             &snippets,
         );

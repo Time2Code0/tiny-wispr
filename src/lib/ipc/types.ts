@@ -53,24 +53,52 @@ export interface HotkeyIssue {
 
 export type CleanupLevel = "none" | "light" | "medium";
 
-export const STYLE_CATEGORIES = ["personal", "work", "email", "other"] as const;
-export type StyleCategory = (typeof STYLE_CATEGORIES)[number];
-
 export type WritingStyle = "formal" | "casual" | "veryCasual" | "excited";
 
-export type Styles = Record<StyleCategory, WritingStyle>;
+/** The Style page's live example: the text as one App group would write it. */
+export interface StyleExample {
+  groupId: string;
+  groupName: string;
+  style: WritingStyle;
+  text: string;
+}
 
-export type AppCategory =
-  | "personalMessaging"
-  | "workMessaging"
-  | "email"
-  | "code"
-  | "documents"
-  | "browser"
-  | "other";
+// ── app groups (tw_core::groups) ─────────────────────────────────────────
+
+export type GroupType = "messages" | "email" | "writing" | "developer";
+
+/** An app by its platform id (bundle id, exe name, WM_CLASS) and name. */
+export interface AppRef {
+  id: string;
+  name: string;
+}
+
+/** A group as the user sees it: the built-in defaults with their changes. */
+export interface AppGroup {
+  /** Empty for Other, which catches every app that is in no group. */
+  apps: AppRef[];
+  builtIn: boolean;
+  groupType: GroupType;
+  id: string;
+  name: string;
+  style: WritingStyle;
+}
+
+export interface GroupChange {
+  style?: WritingStyle;
+}
+
+/** The user's differences from the built-in groups, by group id. */
+export interface AppGroupChanges {
+  groups: Record<string, GroupChange>;
+}
+
+/** Argument of `update_app_group`; absent fields are left alone. */
+export interface AppGroupUpdate {
+  style?: WritingStyle;
+}
 
 export interface AppInfo {
-  category: AppCategory;
   /** macOS bundle id, Windows exe name, or Linux WM_CLASS. */
   id: string | null;
   name: string;
@@ -127,6 +155,8 @@ export interface Languages {
 }
 
 export interface Settings {
+  /** Changed through `update_app_group`, not `update_settings`. */
+  appGroups: AppGroupChanges;
   /** Look for a new version once a day. Off by default. */
   checkForUpdates: boolean;
   cleanupLevel: CleanupLevel;
@@ -147,12 +177,11 @@ export interface Settings {
   showPillAlways: boolean;
   sounds: boolean;
   sttModel: string | null;
-  styles: Styles;
   theme: Theme;
 }
 
 /** Absent keys are left alone; `null` clears a nullable setting. */
-export type SettingsPatch = Partial<Settings>;
+export type SettingsPatch = Partial<Omit<Settings, "appGroups">>;
 
 // ── dictation (tw_core::dictation) ───────────────────────────────────────
 
@@ -532,6 +561,7 @@ export interface Commands {
   };
   /** Installs the downloaded update and restarts the app. */
   install_update: { args: undefined; result: null };
+  list_app_groups: { args: undefined; result: AppGroup[] };
   list_dictionary: { args: undefined; result: DictionaryEntry[] };
   list_history: {
     args: { cursor: string | null; query: string | null };
@@ -563,13 +593,18 @@ export interface Commands {
   stop_dictation: { args: undefined; result: null };
   stop_hotkey_capture: { args: undefined; result: null };
   stop_mic_test: { args: undefined; result: null };
+  /** The live example; no group, or one that no longer exists, means Other. */
   test_polish: {
-    args: { category: StyleCategory | null; text: string };
-    result: string;
+    args: { groupId: string | null; text: string };
+    result: StyleExample;
   };
   /** Starts a file job; progress arrives as `files:progress`. */
   transcribe_file: { args: { path: string }; result: string };
   undo_cancel: { args: undefined; result: null };
+  update_app_group: {
+    args: { id: string; update: AppGroupUpdate };
+    result: AppGroup[];
+  };
   update_settings: { args: { patch: SettingsPatch }; result: Settings };
   upsert_dictionary_entry: {
     args: { entry: DictionaryEntryInput };

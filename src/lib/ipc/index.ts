@@ -1,4 +1,5 @@
 import type {
+  AppGroupUpdate,
   Backend,
   DictationMode,
   DictionaryEntryInput,
@@ -12,7 +13,6 @@ import type {
   PillRect,
   SettingsPatch,
   SnippetInput,
-  StyleCategory,
   Unsubscribe,
 } from "./types";
 
@@ -168,10 +168,13 @@ export const upsertSnippet = (snippet: SnippetInput) =>
   backend.invoke("upsert_snippet", { snippet });
 export const deleteSnippet = (id: string) =>
   backend.invoke("delete_snippet", { id });
-export const testPolish = (
-  text: string,
-  category: StyleCategory | null = null
-) => backend.invoke("test_polish", { category, text });
+export const testPolish = (text: string, groupId: string | null = null) =>
+  backend.invoke("test_polish", { groupId, text });
+
+// app groups
+export const listAppGroups = () => backend.invoke("list_app_groups", undefined);
+export const updateAppGroup = (id: string, update: AppGroupUpdate) =>
+  backend.invoke("update_app_group", { id, update });
 
 // app and windows
 export const completeOnboarding = () =>

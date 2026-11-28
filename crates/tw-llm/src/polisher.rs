@@ -300,14 +300,15 @@ fn spawn_idle_unloader(state: &Arc<Mutex<State>>, after: Duration) -> mpsc::Send
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tw_core::text::{CleanupLevel, StyleCategory, WritingStyle};
+    use tw_core::groups::GroupType;
+    use tw_core::text::{CleanupLevel, WritingStyle};
 
     fn request(text: &str) -> PolishRequest {
         PolishRequest {
             text: text.into(),
             level: CleanupLevel::Light,
             style: WritingStyle::Formal,
-            category: StyleCategory::Other,
+            group_type: GroupType::Writing,
             vocabulary: vec![],
             reasoning_model: false,
         }

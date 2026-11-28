@@ -1,4 +1,4 @@
-import type { HistoryEntry } from "@/lib/ipc";
+import type { AppGroup, HistoryEntry } from "@/lib/ipc";
 
 import { describe, expect, it } from "vitest";
 
@@ -11,7 +11,7 @@ import {
   wasEdited,
 } from "./home/format";
 import { hashFor, homeHash, homeTabFromHash, parseHash } from "./route";
-import { CATEGORIES, styleSample } from "./style/styles";
+import { appsSummary, STYLE_ORDER, STYLES, styleSample } from "./style/styles";
 import {
   expansionIssue,
   isDuplicate,
@@ -185,28 +185,47 @@ describe("validation", () => {
 });
 
 describe("style samples", () => {
-  it("drops the final period only in messaging apps", () => {
-    expect(styleSample("casual", "personal")).toBe(
+  it("drops the final period only in Messages groups", () => {
+    expect(styleSample("casual", "messages")).toBe(
       "Sounds good, let's meet at noon"
     );
-    expect(styleSample("veryCasual", "personal")).toBe(
+    expect(styleSample("veryCasual", "messages")).toBe(
       "sounds good, let's meet at noon"
     );
-    expect(styleSample("casual", "email")).toBe(
+    expect(styleSample("veryCasual", "email")).toBe(
+      "sounds good, let's meet at noon"
+    );
+    expect(styleSample("casual", "developer")).toBe(
       "Sounds good, let's meet at noon."
     );
-    expect(styleSample("formal", "work")).toBe(
+    expect(styleSample("formal", "messages")).toBe(
       "Sounds good. Let's meet at noon."
     );
-    expect(styleSample("excited", "other")).toBe(
+    expect(styleSample("excited", "writing")).toBe(
       "Sounds good, let's meet at noon!"
     );
   });
 
-  it("offers very casual only for personal messages", () => {
-    for (const [category, { styles }] of Object.entries(CATEGORIES)) {
-      expect(styles.includes("veryCasual")).toBe(category === "personal");
-      expect(styles.includes("excited")).toBe(category !== "personal");
-    }
+  it("offers every style in every group", () => {
+    expect([...STYLE_ORDER].sort()).toEqual(Object.keys(STYLES).sort());
+  });
+
+  it("summarises a group's apps", () => {
+    const group = (names: string[]): AppGroup => ({
+      apps: names.map((name) => ({ id: name.toLowerCase(), name })),
+      builtIn: true,
+      groupType: "messages",
+      id: "work-messages",
+      name: "Work messages",
+      style: "formal",
+    });
+    expect(appsSummary(group([]))).toBe(
+      "Every app that isn't in another group."
+    );
+    expect(appsSummary(group(["Mail"]))).toBe("Mail.");
+    expect(appsSummary(group(["Slack", "Zoom"]))).toBe("Slack and Zoom.");
+    expect(appsSummary(group(["A", "B", "C", "D", "E", "F"]))).toBe(
+      "A, B, C, D and 2 more."
+    );
   });
 });

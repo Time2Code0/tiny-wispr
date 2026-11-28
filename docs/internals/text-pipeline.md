@@ -15,7 +15,7 @@ samples (16 kHz mono f32)
   ├─ vad::trim_silence(samples)
   ├─ Whisper transcribe (options: language(s), vocabulary prompt)
   ├─ tw_stt::clean_transcript   strips [BLANK_AUDIO], (music), ♪, invented phrases. Empty → NoSpeech
-  ├─ desktop.frontmost_app()    → category → StyleCategory → WritingStyle
+  ├─ desktop.frontmost_app()    → groups::group_for_app → App group's Style and Group type
   │
   ├─ before_polish   (rule-based, skipped at cleanup None)
   │      format_spoken   "comma" → ","
@@ -24,7 +24,7 @@ samples (16 kHz mono f32)
   ├─ after_polish
   │      apply_dictionary   corrections, then casing
   │      expand_snippets
-  │      apply_style        capitals and final punctuation per category
+  │      apply_style        capitals and final punctuation per Style and Group type
   │      whitespace cleanup
   └─ Transcript { raw, text, app, fixes }
 ```
@@ -37,7 +37,7 @@ samples (16 kHz mono f32)
 
 `CleanupLevel::{None, Light, Medium}`. At `None` only the dictionary and snippets run: the raw text, plus what the user explicitly configured. Light and Medium run the rule-based steps. The level also picks the prompt for the language model.
 
-`PipelineContext { level, style, category, dictionary, snippets }` carries everything a rule needs. Every step returns the number of fixes it made (`Fixes`), and the "fixes made" stat counts only `fillers_removed + dictionary_fixes`: spoken commands and snippets are things the user asked for, not corrections.
+`PipelineContext { level, style, group_type, dictionary, snippets }` carries everything a rule needs. Every step returns the number of fixes it made (`Fixes`), and the "fixes made" stat counts only `fillers_removed + dictionary_fixes`: spoken commands and snippets are things the user asked for, not corrections.
 
 ## The rule-based steps
 
@@ -49,7 +49,7 @@ Each is a module in `tw-core/src/text/`. They are string functions with long tes
 | `fillers.rs` | Hesitation sounds ("um", "uh", "hmm") and stutters ("the the") | Only function words count as stutters ("that that" can be correct). "er" is a filler only where Whisper marked a pause after it (it is German for "he"). "uh huh" is an answer. |
 | `dictionary.rs` | Corrections and casing from the user's dictionary; the Whisper vocabulary prompt | Whole-word, case-insensitive, longest phrase first, newest entry wins. Possessives follow. |
 | `snippets.rs` | Trigger → expansion | Expansions are swapped for private-use placeholder characters while later steps run, so style and whitespace rules never touch them. A dictation that is only a trigger becomes exactly the expansion. |
-| `style.rs` | Capitals and final punctuation per `WritingStyle` and category | URLs, emails, paths and code keep their case. Casual in a messaging category drops the final period only in short messages and not after an abbreviation or an ellipsis. Dictionary words keep their capitals in very casual. |
+| `style.rs` | Capitals and final punctuation per `WritingStyle` and `GroupType` | Every Style works with every Group type. URLs, emails, paths and code keep their case. Casual in a Messages group drops the final period only in short messages and not after an abbreviation or an ellipsis. Dictionary words keep their capitals in very casual. |
 | `words.rs` | Tokenising, `count_words` | Shared by all of the above |
 
 Input rules for dictionary entries and snippets (`validate_dictionary_entry`, `validate_snippet`) are in the same modules and return an `InputError` with the message the UI shows. Limits: `MAX_PHRASE_CHARS` (60), `MAX_EXPANSION_CHARS` (4,000).
@@ -62,7 +62,7 @@ Input rules for dictionary entries and snippets (`validate_dictionary_entry`, `v
 
 `tw-core/src/text/polish.rs` builds the prompt and judges the output; `tw-llm/src/polisher.rs` runs it. The model sees only what rules can't do.
 
-**What the model is asked** (`build_prompt`): a system message with `LIGHT_RULES` or `MEDIUM_RULES`, a style rule for the chosen style and category, the dictionary words ("Spell these words exactly like this"), `COMMON_RULES`, then five worked examples as earlier chat turns (English, a question that must *not* be answered, a prompt-injection attempt that must be cleaned, not obeyed, Spanish and German). The transcript goes in `<transcript>` tags, and `</transcript>` is the stop sequence. The prompt says to reply in the transcript's language.
+**What the model is asked** (`build_prompt`): a system message with `LIGHT_RULES` or `MEDIUM_RULES`, a style rule for the group's Style and Group type, the dictionary words ("Spell these words exactly like this"), `COMMON_RULES`, then five worked examples as earlier chat turns (English, a question that must *not* be answered, a prompt-injection attempt that must be cleaned, not obeyed, Spanish and German). The transcript goes in `<transcript>` tags, and `</transcript>` is the stop sequence. The prompt says to reply in the transcript's language.
 
 **When it runs** (`LlmPolisher::polish_timed`):
 

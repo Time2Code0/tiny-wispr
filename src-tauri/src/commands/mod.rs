@@ -5,6 +5,7 @@ pub mod app;
 pub mod audio;
 pub mod dictation;
 pub mod files;
+pub mod groups;
 pub mod history;
 pub mod hotkeys;
 pub mod models;
@@ -58,6 +59,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         text::upsert_snippet,
         text::delete_snippet,
         text::test_polish,
+        groups::list_app_groups,
+        groups::update_app_group,
         app::complete_onboarding,
         app::open_main_window,
         app::hide_pill_for,

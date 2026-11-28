@@ -158,7 +158,7 @@ export function createMockFileJobs(host: MockFileHost): MockFileJobs {
     const complete = () => {
       const wordCount = SAMPLE_TEXT.split(WHITESPACE).length;
       host.save({
-        app: { category: "other", id: null, name: `File: ${fileName}` },
+        app: { id: null, name: `File: ${fileName}` },
         createdAt: Date.now(),
         durationMs: SAMPLE_DURATION_MS,
         finalText: SAMPLE_TEXT,

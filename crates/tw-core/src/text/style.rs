@@ -1,9 +1,10 @@
-//! Writing styles: capitals and final punctuation per app category.
+//! Writing styles: capitals and final punctuation per Group type.
 
 use super::dictionary::proper_nouns;
 use super::snippets::is_placeholder;
 use super::words::{Kind, SENTENCE_END, Token, decapitalize, join, tokenize};
-use super::{DictionaryEntry, StyleCategory, WritingStyle};
+use super::{DictionaryEntry, WritingStyle};
+use crate::groups::GroupType;
 
 /// Casual styles drop the final period only in short messages.
 const MAX_CASUAL_SENTENCES: usize = 10;
@@ -12,8 +13,8 @@ const ABBREVIATIONS: &[&str] = &[
     "etc", "inc", "ltd", "corp", "jr", "sr", "dr", "mr", "mrs", "ms", "vs", "approx",
 ];
 
-pub fn apply_style(text: &str, style: WritingStyle, category: StyleCategory) -> String {
-    apply_style_with(text, style, category, &[])
+pub fn apply_style(text: &str, style: WritingStyle, group_type: GroupType) -> String {
+    apply_style_with(text, style, group_type, &[])
 }
 
 /// [`apply_style`] that also keeps the capitals of dictionary words in very
@@ -21,14 +22,9 @@ pub fn apply_style(text: &str, style: WritingStyle, category: StyleCategory) -> 
 pub fn apply_style_with(
     text: &str,
     style: WritingStyle,
-    category: StyleCategory,
+    group_type: GroupType,
     dictionary: &[DictionaryEntry],
 ) -> String {
-    let style = if style.available_in(category) {
-        style
-    } else {
-        WritingStyle::Formal
-    };
     let body = text.trim_end();
     let tail = &text[body.len()..];
     if body.is_empty() {
@@ -37,7 +33,7 @@ pub fn apply_style_with(
     let body = match style {
         WritingStyle::Formal => ensure_terminal(body),
         WritingStyle::Casual => {
-            if category.is_messaging() && sentence_count(body) <= MAX_CASUAL_SENTENCES {
+            if group_type == GroupType::Messages && sentence_count(body) <= MAX_CASUAL_SENTENCES {
                 drop_final_period(body).to_owned()
             } else {
                 body.to_owned()
@@ -167,25 +163,25 @@ fn lowercase_sentence_starts(body: &str, proper: &[String]) -> String {
 mod tests {
     use super::super::dictionary::tests::entry;
     use super::*;
-    use StyleCategory::{Email, Other, Personal, Work};
+    use GroupType::{Email, Messages, Writing};
     use WritingStyle::{Casual, Excited, Formal, VeryCasual};
 
     #[test]
     fn styles() {
         let dictionary = [entry("Tiny Wispr", None, 1), entry("Anna", None, 2)];
-        let cases: &[(WritingStyle, StyleCategory, &str, &str)] = &[
-            (Formal, Personal, "See you at noon.", "See you at noon."),
-            (Formal, Other, "See you at noon", "See you at noon."),
-            (Formal, Other, "Thanks", "Thanks"),
+        let cases: &[(WritingStyle, GroupType, &str, &str)] = &[
+            (Formal, Messages, "See you at noon.", "See you at noon."),
+            (Formal, Writing, "See you at noon", "See you at noon."),
+            (Formal, Writing, "Thanks", "Thanks"),
             (
                 Formal,
-                Other,
+                Writing,
                 "Is it done? Yes it is",
                 "Is it done? Yes it is.",
             ),
             (
                 Formal,
-                Other,
+                Writing,
                 "Open src/main.rs now",
                 "Open src/main.rs now",
             ),
@@ -195,160 +191,165 @@ mod tests {
                 "Hi Anna,\n\nSee you at noon",
                 "Hi Anna,\n\nSee you at noon.",
             ),
-            (Casual, Personal, "See you at noon.", "See you at noon"),
+            (Casual, Messages, "See you at noon.", "See you at noon"),
             (
                 Casual,
-                Work,
+                Messages,
                 "Done. Shipping it now.",
                 "Done. Shipping it now",
             ),
-            (Casual, Work, "Are you free?", "Are you free?"),
-            (Casual, Work, "That's great!", "That's great!"),
+            (Casual, Messages, "Are you free?", "Are you free?"),
+            (Casual, Messages, "That's great!", "That's great!"),
             (Casual, Email, "See you at noon.", "See you at noon."),
-            (Casual, Other, "See you at noon.", "See you at noon."),
-            (Casual, Personal, "Meet at 5 p.m.", "Meet at 5 p.m."),
+            (Casual, Writing, "See you at noon.", "See you at noon."),
+            (Casual, Messages, "Meet at 5 p.m.", "Meet at 5 p.m."),
             (
                 Casual,
-                Personal,
+                Messages,
                 "Bring snacks, drinks, etc.",
                 "Bring snacks, drinks, etc.",
             ),
-            (Casual, Personal, "Wait for it...", "Wait for it..."),
-            (Casual, Personal, "Visit example.com.", "Visit example.com."),
-            (Casual, Personal, "Mail me at a@b.co.", "Mail me at a@b.co."),
-            (Casual, Personal, "He said \"no.\"", "He said \"no.\""),
+            (Casual, Messages, "Wait for it...", "Wait for it..."),
+            (Casual, Messages, "Visit example.com.", "Visit example.com."),
+            (Casual, Messages, "Mail me at a@b.co.", "Mail me at a@b.co."),
+            (Casual, Messages, "He said \"no.\"", "He said \"no.\""),
             (
                 Casual,
-                Personal,
+                Messages,
                 "First.\n\nSecond line here.\n",
                 "First.\n\nSecond line here\n",
             ),
-            (Casual, Personal, &"One. ".repeat(11), &"One. ".repeat(11)),
+            (Casual, Messages, &"One. ".repeat(11), &"One. ".repeat(11)),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "Hey. How are you?",
                 "hey. how are you?",
             ),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "Sure. I'll be there.",
                 "sure. I'll be there",
             ),
-            (VeryCasual, Personal, "I think so.", "I think so"),
+            (VeryCasual, Messages, "I think so.", "I think so"),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "NASA called. Anna too.",
                 "NASA called. Anna too",
             ),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "Tiny Wispr works. Great.",
                 "Tiny Wispr works. great",
             ),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "Example.com is down.",
                 "Example.com is down",
             ),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "Line one\nNext line",
                 "line one\nnext line",
             ),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "\"Hello,\" she said.",
                 "\"hello,\" she said",
             ),
-            (VeryCasual, Personal, "¿Qué tal? Bien.", "¿qué tal? bien"),
-            (VeryCasual, Personal, "iPhone time.", "iPhone time"),
-            (VeryCasual, Work, "Hey. How are you?", "Hey. How are you?"),
-            (Excited, Work, "We shipped it.", "We shipped it!"),
+            (VeryCasual, Messages, "¿Qué tal? Bien.", "¿qué tal? bien"),
+            (VeryCasual, Messages, "iPhone time.", "iPhone time"),
+            (
+                VeryCasual,
+                Writing,
+                "Hey. How are you?",
+                "hey. how are you?",
+            ),
+            (Excited, Messages, "We shipped it.", "We shipped it!"),
             (
                 Excited,
                 Email,
                 "Thanks. See you soon.",
                 "Thanks. See you soon!",
             ),
-            (Excited, Other, "Is it ready?", "Is it ready?"),
-            (Excited, Other, "Wow!", "Wow!"),
-            (Excited, Other, "Go to example.com.", "Go to example.com."),
-            (Excited, Other, "See you at 9 a.m.", "See you at 9 a.m."),
-            (Excited, Other, "Wait...", "Wait..."),
-            (Excited, Personal, "We shipped it", "We shipped it."),
-            (Excited, Personal, "We shipped it.", "We shipped it."),
-            (Formal, Other, "", ""),
-            (Casual, Personal, "Danke, bis später.", "Danke, bis später"),
+            (Excited, Writing, "Is it ready?", "Is it ready?"),
+            (Excited, Writing, "Wow!", "Wow!"),
+            (Excited, Writing, "Go to example.com.", "Go to example.com."),
+            (Excited, Writing, "See you at 9 a.m.", "See you at 9 a.m."),
+            (Excited, Writing, "Wait...", "Wait..."),
+            (Excited, Messages, "We shipped it", "We shipped it!"),
+            (Excited, Messages, "We shipped it.", "We shipped it!"),
+            (Formal, Writing, "", ""),
+            (Casual, Messages, "Danke, bis später.", "Danke, bis später"),
             (
                 Formal,
-                Work,
+                Messages,
                 "Can you review the PR",
                 "Can you review the PR.",
             ),
-            (Formal, Other, "Sounds good", "Sounds good"),
-            (Formal, Other, "The total is 42", "The total is 42."),
-            (Formal, Other, "Dear Anna,", "Dear Anna,"),
+            (Formal, Writing, "Sounds good", "Sounds good"),
+            (Formal, Writing, "The total is 42", "The total is 42."),
+            (Formal, Writing, "Dear Anna,", "Dear Anna,"),
             (
                 Formal,
                 Email,
                 "See https://example.com for details",
                 "See https://example.com for details",
             ),
-            (Formal, Other, "東京に行きます", "東京に行きます"),
+            (Formal, Writing, "東京に行きます", "東京に行きます"),
             (
                 Casual,
-                Work,
+                Messages,
                 "Done.\n\nThanks for waiting.",
                 "Done.\n\nThanks for waiting",
             ),
-            (Casual, Personal, "Call me at 5.", "Call me at 5"),
+            (Casual, Messages, "Call me at 5.", "Call me at 5"),
             (
                 Casual,
-                Personal,
+                Messages,
                 "It's at ~/notes.txt.",
                 "It's at ~/notes.txt.",
             ),
             (
                 Casual,
-                Personal,
+                Messages,
                 "We moved it to Friday (finally).",
                 "We moved it to Friday (finally)",
             ),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "OK. I'm on my way.",
                 "OK. I'm on my way",
             ),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "Hey Anna. See you at 5.",
                 "hey Anna. see you at 5",
             ),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "Check https://Example.com now.",
                 "check https://Example.com now",
             ),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "Wait! Really? Yes.",
                 "wait! really? yes",
             ),
-            (VeryCasual, Email, "Hey there friend", "Hey there friend."),
+            (VeryCasual, Email, "Hey there friend", "hey there friend"),
             (
                 Excited,
-                Work,
+                Messages,
                 "We shipped the new release",
                 "We shipped the new release!",
             ),
@@ -358,33 +359,33 @@ mod tests {
                 "Great news. Did we win?",
                 "Great news. Did we win?",
             ),
-            (Excited, Work, "Thanks!", "Thanks!"),
-            (Excited, Work, "Thanks", "Thanks"),
+            (Excited, Messages, "Thanks!", "Thanks!"),
+            (Excited, Messages, "Thanks", "Thanks"),
             (
                 Excited,
-                Other,
+                Writing,
                 "Hi team,\n\nThe launch went well.",
                 "Hi team,\n\nThe launch went well!",
             ),
             (
                 Excited,
-                Other,
+                Writing,
                 "See the file at /tmp/out.log.",
                 "See the file at /tmp/out.log.",
             ),
             (Excited, Email, "Wir sind fertig.", "Wir sind fertig!"),
             (
                 VeryCasual,
-                Personal,
+                Messages,
                 "Ça va. Très bien.",
                 "ça va. très bien",
             ),
         ];
-        for &(style, category, input, want) in cases {
+        for &(style, group_type, input, want) in cases {
             assert_eq!(
-                apply_style_with(input, style, category, &dictionary),
+                apply_style_with(input, style, group_type, &dictionary),
                 want,
-                "{style:?} {category:?} {input:?}"
+                "{style:?} {group_type:?} {input:?}"
             );
         }
     }

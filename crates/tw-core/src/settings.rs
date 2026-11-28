@@ -4,9 +4,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::Millis;
 use crate::dictation::DictationMode;
+use crate::groups::{AppGroupChanges, LegacyStyles};
 use crate::history::HistoryRetention;
 use crate::hotkey::Shortcuts;
-use crate::text::{CleanupLevel, Styles};
+use crate::text::CleanupLevel;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,7 +84,12 @@ pub struct Settings {
     pub stt_model: Option<String>,
     pub llm_model: Option<String>,
     pub cleanup_level: CleanupLevel,
-    pub styles: Styles,
+    /// The user's differences from the built-in App groups.
+    pub app_groups: AppGroupChanges,
+    /// The per-category styles from before App groups. Read once by
+    /// [`Settings::migrate`] and never written back.
+    #[serde(rename = "styles", skip_serializing)]
+    pub legacy_styles: Option<LegacyStyles>,
     pub insertion_method: InsertionMethod,
     pub restore_clipboard: bool,
     pub show_pill_always: bool,
@@ -113,7 +119,8 @@ impl Default for Settings {
             stt_model: None,
             llm_model: None,
             cleanup_level: CleanupLevel::Light,
-            styles: Styles::default(),
+            app_groups: AppGroupChanges::default(),
+            legacy_styles: None,
             insertion_method: InsertionMethod::Paste,
             restore_clipboard: true,
             show_pill_always: true,
@@ -171,8 +178,6 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup_level: Option<CleanupLevel>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub styles: Option<Styles>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub insertion_method: Option<InsertionMethod>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restore_clipboard: Option<bool>,
@@ -217,7 +222,6 @@ impl Settings {
             stt_model,
             llm_model,
             cleanup_level,
-            styles,
             insertion_method,
             restore_clipboard,
             show_pill_always,
@@ -238,7 +242,6 @@ impl Settings {
         set(&mut self.stt_model, stt_model);
         set(&mut self.llm_model, llm_model);
         set(&mut self.cleanup_level, cleanup_level);
-        set(&mut self.styles, styles);
         set(&mut self.insertion_method, insertion_method);
         set(&mut self.restore_clipboard, restore_clipboard);
         set(&mut self.show_pill_always, show_pill_always);
@@ -253,6 +256,16 @@ impl Settings {
         set(&mut self.pill_hidden_until, pill_hidden_until);
     }
 
+    /// Moves settings from older versions into their current place. Returns
+    /// whether anything changed, so the caller can save once.
+    pub fn migrate(&mut self) -> bool {
+        let Some(styles) = self.legacy_styles.take() else {
+            return false;
+        };
+        self.app_groups.adopt_legacy_styles(styles);
+        true
+    }
+
     pub fn applied(mut self, patch: SettingsPatch) -> Self {
         self.apply(patch);
         self
@@ -263,7 +276,6 @@ impl Settings {
 mod tests {
     use super::*;
     use crate::hotkey::{Hotkey, Modifier, Platform};
-    use crate::text::WritingStyle;
 
     #[test]
     fn defaults() {
@@ -273,7 +285,7 @@ mod tests {
         assert!(!s.onboarding_completed && !s.launch_at_login);
         assert!(!s.check_for_updates, "update checks are opt-in");
         assert_eq!(s.onboarding_step, OnboardingStep::Welcome);
-        assert_eq!(s.styles.email, WritingStyle::Formal);
+        assert_eq!(s.app_groups, AppGroupChanges::default());
         assert_eq!(s.shortcuts, Shortcuts::defaults(Platform::current()));
         assert!(s.languages.auto_detect);
     }
@@ -329,5 +341,63 @@ mod tests {
             ..SettingsPatch::default()
         });
         assert_eq!(s.shortcuts, shortcuts);
+    }
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+    use crate::groups::{self, AppGroupChanges};
+    use crate::text::WritingStyle::{Casual, Excited, Formal, VeryCasual};
+
+    fn style_of(settings: &Settings, id: &str) -> crate::text::WritingStyle {
+        groups::group_by_id(id, &settings.app_groups).style
+    }
+
+    #[test]
+    fn styles_from_before_app_groups_move_into_the_matching_groups_once() {
+        let old = r#"{
+            "cleanupLevel": "medium",
+            "sounds": false,
+            "styles": { "personal": "veryCasual", "work": "casual", "email": "formal", "other": "excited" }
+        }"#;
+        let mut s: Settings = serde_json::from_str(old).unwrap();
+        assert!(s.migrate(), "the first load migrates");
+        assert_eq!(s.cleanup_level, CleanupLevel::Medium);
+        assert!(!s.sounds);
+        let cases = [
+            (groups::PERSONAL_MESSAGES_ID, VeryCasual),
+            (groups::WORK_MESSAGES_ID, Casual),
+            (groups::EMAIL_ID, Formal),
+            // Code editors and terminals used Other's style before.
+            (groups::DEVELOPER_TOOLS_ID, Excited),
+            (groups::OTHER_GROUP_ID, Excited),
+        ];
+        for (id, style) in cases {
+            assert_eq!(style_of(&s, id), style, "{id}");
+        }
+        let saved = serde_json::to_string(&s).unwrap();
+        assert!(!saved.contains("\"styles\""), "{saved}");
+        let mut again: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(!again.migrate(), "nothing left to migrate");
+        assert_eq!(again, s);
+    }
+
+    #[test]
+    fn group_changes_made_after_the_update_win_over_old_styles() {
+        let file = r#"{
+            "styles": { "personal": "casual" },
+            "appGroups": { "groups": { "personal-messages": { "style": "excited" } } }
+        }"#;
+        let mut s: Settings = serde_json::from_str(file).unwrap();
+        s.migrate();
+        assert_eq!(style_of(&s, groups::PERSONAL_MESSAGES_ID), Excited);
+    }
+
+    #[test]
+    fn new_users_have_no_group_changes() {
+        let mut s = Settings::default();
+        assert!(!s.migrate());
+        assert_eq!(s.app_groups, AppGroupChanges::default());
     }
 }

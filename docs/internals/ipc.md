@@ -40,6 +40,7 @@ Every command returns `CommandResult<T>` = `Result<T, CommandError>`. `CommandEr
 | Files | `transcribe_file`, `cancel_file_transcription`, `get_file_transcription`, `save_file_transcript` |
 | History | `list_history(cursor, query)`, `delete_history_entry`, `clear_history`, `get_stats` |
 | Text | `list_dictionary`, `upsert_dictionary_entry`, `delete_dictionary_entry`, `list_snippets`, `upsert_snippet`, `delete_snippet`, `test_polish` |
+| App groups | `list_app_groups`, `update_app_group` |
 | App | `complete_onboarding`, `open_main_window(route)`, `hide_pill_for(minutes)`, `set_pill_hit_regions(rects)`, `list_network_log` |
 | Updates | `get_update_state`, `check_for_updates`, `download_update`, `install_update` ([Updates](updates.md)) |
 

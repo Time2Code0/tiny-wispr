@@ -4,18 +4,21 @@ import { approximatePolish } from "./mock-text";
 
 describe("mock test_polish", () => {
   it.each([
-    ["formal", "other", "Thanks for the update."],
-    ["casual", "personal", "Thanks for the update"],
+    ["formal", "writing", "Thanks for the update."],
+    ["casual", "messages", "Thanks for the update"],
     ["casual", "email", "Thanks for the update."],
-    ["veryCasual", "work", "thanks for the update"],
-    ["excited", "other", "Thanks for the update!"],
-  ] as const)("%s in %s", (style, category, expected) => {
+    ["casual", "developer", "Thanks for the update."],
+    ["veryCasual", "email", "thanks for the update"],
+    ["excited", "messages", "Thanks for the update!"],
+  ] as const)("%s in %s", (style, groupType, expected) => {
     expect(
-      approximatePolish("  thanks for  the update ", "medium", style, category)
+      approximatePolish("  thanks for  the update ", "medium", style, groupType)
     ).toBe(expected);
   });
 
   it("leaves text alone without cleanup", () => {
-    expect(approximatePolish("um hi", "none", "formal", "other")).toBe("um hi");
+    expect(approximatePolish("um hi", "none", "formal", "writing")).toBe(
+      "um hi"
+    );
   });
 });

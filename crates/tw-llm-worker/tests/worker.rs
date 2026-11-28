@@ -10,8 +10,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tw_core::groups::GroupType;
 use tw_core::text::polish::PolishRequest;
-use tw_core::text::{CleanupLevel, StyleCategory, WritingStyle};
+use tw_core::text::{CleanupLevel, WritingStyle};
 use tw_llm::{
     Completion, ErrorKind, LlmClient, LlmError, LlmPolisher, Message, ModelSpec, Response, Role,
 };
@@ -326,7 +327,7 @@ fn polisher_cleans_text_and_unloads_when_idle() {
         text: "So we should meet at 2, actually let's say 3, at the office.".into(),
         level: CleanupLevel::Light,
         style: WritingStyle::Formal,
-        category: StyleCategory::Work,
+        group_type: GroupType::Messages,
         vocabulary: vec![],
         reasoning_model: false,
     };

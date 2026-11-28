@@ -70,9 +70,9 @@ The microphone is checked separately in the pipeline: if the samples are all zer
 
 ## Frontmost app (`apps.rs`)
 
-`apps::frontmost()` returns `AppInfo { name, id, category }`: the id is the macOS bundle id, the Windows exe name or the X11 `WM_CLASS`. It needs no permission. The category comes from the `APPS` table, which lists known ids per `AppCategory` (personal messaging, work messaging, email, code, documents, browser), lowercased and covering every OS's spelling of the same app. Unknown apps are `Other`. `AppCategory::style_category()` collapses the six into the four `StyleCategory` values the user can style.
+`apps::frontmost()` returns `AppInfo { name, id }`: the id is the macOS bundle id, the Windows exe name or the X11 `WM_CLASS`. It needs no permission. Which App group the app belongs to is decided in `tw_core::groups` (`group_for_app`), from the built-in app table there and the user's settings, so the OS crate knows nothing about groups.
 
-To teach it a new app, add its ids (all platforms) to `APPS`, and a test.
+To teach Tiny Wispr a new app, add it to `BUILT_IN_APPS` in `crates/tw-core/src/groups.rs` with its display name and its ids on every platform (lowercased), and a case to the resolution table test.
 
 ## Launch at login (`autostart.rs`)
 

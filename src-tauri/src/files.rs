@@ -13,8 +13,9 @@ use tauri::{AppHandle, Manager};
 use tw_audio::DecodeError;
 use tw_audio::vad;
 use tw_core::dictation::machine::Problem;
+use tw_core::groups;
+use tw_core::text::AppInfo;
 use tw_core::text::pipeline::PipelineContext;
-use tw_core::text::{AppCategory, AppInfo, StyleCategory};
 use tw_core::{DictationPhase, HistoryEntry};
 use tw_stt::SttError;
 
@@ -341,11 +342,11 @@ impl Job {
             return Err(FileError::no_speech().into());
         }
 
-        let category = StyleCategory::Other;
+        let group = groups::group_by_id(groups::OTHER_GROUP_ID, &settings.app_groups);
         let ctx = PipelineContext {
             level: settings.cleanup_level,
-            style: settings.styles.get(category),
-            category,
+            style: group.style,
+            group_type: group.group_type,
             dictionary: &dictionary,
             snippets: &snippets,
         };
@@ -395,7 +396,6 @@ impl Job {
             app: Some(AppInfo {
                 name: format!("File: {}", self.file_name),
                 id: None,
-                category: AppCategory::Other,
             }),
             duration_ms,
             language: None,

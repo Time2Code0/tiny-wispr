@@ -46,6 +46,14 @@ import { version } from "../../../package.json";
 import { applyPatch, defaultSettings } from "./defaults";
 import { IpcError } from "./errors";
 import { createMockFileJobs } from "./mock-files";
+import {
+  adoptLegacyStyles,
+  appGroups,
+  groupById,
+  type LegacyStyles,
+  OTHER_GROUP_ID,
+  updateGroup,
+} from "./mock-groups";
 import { validateHotkey } from "./mock-hotkey";
 import { approximatePolish } from "./mock-text";
 import { createMockUpdates, type MockUpdateOutcome } from "./mock-updates";
@@ -520,15 +528,11 @@ function seedModels(): ModelInfo[] {
 }
 
 const SAMPLE_APPS = [
-  { category: "workMessaging", id: "com.tinyspeck.slackmacgap", name: "Slack" },
-  {
-    category: "personalMessaging",
-    id: "com.apple.MobileSMS",
-    name: "Messages",
-  },
-  { category: "email", id: "com.apple.mail", name: "Mail" },
-  { category: "documents", id: "com.apple.Notes", name: "Notes" },
-  { category: "code", id: "com.microsoft.VSCode", name: "Visual Studio Code" },
+  { id: "com.tinyspeck.slackmacgap", name: "Slack" },
+  { id: "com.apple.MobileSMS", name: "Messages" },
+  { id: "com.apple.mail", name: "Mail" },
+  { id: "com.apple.Notes", name: "Notes" },
+  { id: "com.microsoft.VSCode", name: "Visual Studio Code" },
 ] as const;
 
 const SAMPLE_TRANSCRIPTS: [raw: string, final: string][] = [
@@ -689,13 +693,33 @@ function checkPhrase(label: string, value: string) {
 }
 
 /** Settings survive a reload of the tab, like the app's settings file. */
-function loadSettings(): Settings | null {
+function loadSettings(platform: Platform): Settings | null {
   try {
     const saved = sessionStorage.getItem(SETTINGS_KEY);
-    return saved ? (JSON.parse(saved) as Settings) : null;
+    return saved
+      ? migrateSettings(JSON.parse(saved) as StoredSettings, platform)
+      : null;
   } catch {
     return null;
   }
+}
+
+type StoredSettings = Partial<Settings> & { styles?: LegacyStyles };
+
+/** Mirrors `Settings::migrate`: missing keys take their defaults and the
+ * styles from before App groups move into the matching groups. */
+export function migrateSettings(
+  stored: StoredSettings,
+  platform: Platform
+): Settings {
+  const { styles, ...rest } = stored;
+  const settings = { ...defaultSettings(platform), ...rest };
+  return styles
+    ? {
+        ...settings,
+        appGroups: adoptLegacyStyles(settings.appGroups, styles),
+      }
+    : settings;
 }
 
 function saveSettings(settings: Settings) {
@@ -752,7 +776,7 @@ export function createMockBackend(): Backend {
     models: seedModels(),
     networkLog: [] as NetworkRequest[],
     permissions: initialPermissions(platform),
-    settings: loadSettings() ?? {
+    settings: loadSettings(platform) ?? {
       ...defaultSettings(platform),
       sttModel: "base.en",
     },
@@ -953,8 +977,8 @@ export function createMockBackend(): Backend {
     const complete = () => {
       const index = state.history.length % SAMPLE_TRANSCRIPTS.length;
       const [raw, final] = SAMPLE_TRANSCRIPTS[index] ?? ["", ""];
-      const text = state.settings.cleanupLevel === "none" ? raw : final;
       const app = SAMPLE_APPS[index % SAMPLE_APPS.length] ?? SAMPLE_APPS[0];
+      const text = state.settings.cleanupLevel === "none" ? raw : final;
       const entry: HistoryEntry = {
         app: { ...app },
         createdAt: Date.now(),
@@ -1291,6 +1315,7 @@ export function createMockBackend(): Backend {
       updates.install();
       return null;
     },
+    list_app_groups: () => appGroups(state.settings.appGroups),
     list_dictionary: () => state.dictionary,
     list_history: ({ cursor, query }) => {
       const needle = query?.trim().toLowerCase();
@@ -1383,19 +1408,36 @@ export function createMockBackend(): Backend {
       }
       return null;
     },
-    test_polish: ({ category, text }) =>
-      approximatePolish(
-        text,
-        state.settings.cleanupLevel,
-        state.settings.styles[category ?? "other"],
-        category ?? "other"
-      ),
+    test_polish: ({ groupId, text }) => {
+      const group = groupById(
+        groupId ?? OTHER_GROUP_ID,
+        state.settings.appGroups
+      );
+      return {
+        groupId: group.id,
+        groupName: group.name,
+        style: group.style,
+        text: approximatePolish(
+          text,
+          state.settings.cleanupLevel,
+          group.style,
+          group.groupType
+        ),
+      };
+    },
     transcribe_file: ({ path }) => files.transcribe(path),
     undo_cancel: () => {
       if (state.dictation.notice?.kind === "cancelled") {
         finish(null);
       }
       return null;
+    },
+    update_app_group: ({ id, update }) => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: updateGroup(state.settings.appGroups, id, update),
+      });
+      return appGroups(next.appGroups);
     },
     update_settings: ({ patch }) =>
       setSettings(applyPatch(state.settings, patch)),

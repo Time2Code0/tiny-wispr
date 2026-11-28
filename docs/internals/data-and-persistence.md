@@ -33,6 +33,10 @@ Take the minimum from the lock: `read(|v| …)` avoids cloning a big value, and 
 
 `SettingsStore` wraps the same idea for `Settings` and applies a `SettingsPatch`. Missing fields in `settings.json` take their `Default` (every struct is `#[serde(default)]`), which is how old files survive new settings.
 
+On load, `Settings::migrate` moves settings from older versions into their current place, and `SettingsStore::load` saves the file once when it changed anything. So far that is one migration: the four per-category `styles` from before App groups are written into the matching groups in `appGroups` (Developer tools takes Other's style, which code editors and terminals used before), unless the group already has a change. `styles` is read but never written back.
+
+`appGroups` holds only the user's **differences** from the built-in App groups, which live in code (`tw_core::groups`): today a changed Style per group id. A Style set back to the group's default leaves no entry. Keeping differences rather than a copy means an update that adds an app to a built-in group reaches users who never touched it. It is changed through `update_app_group`, not `update_settings`.
+
 ## Changing a stored type
 
 1. Add fields with `#[serde(default)]` (or a struct-level `default`) so old files still load. Don't rename or remove a field without a migration.

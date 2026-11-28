@@ -1,7 +1,8 @@
 use tauri::State;
+use tw_core::groups;
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::{
-    DictionaryEntryInput, MAX_EXPANSION_CHARS, MAX_PHRASE_CHARS, SnippetInput, StyleCategory,
+    DictionaryEntryInput, MAX_EXPANSION_CHARS, MAX_PHRASE_CHARS, SnippetInput, StyleExample,
 };
 use tw_core::{DictionaryEntry, Millis, Snippet};
 
@@ -56,25 +57,34 @@ pub fn delete_snippet(state: State<'_, AppState>, id: String) -> CommandResult<(
 }
 
 /// Runs the rule-based pipeline on typed text for the Style page's live
-/// example. `category` defaults to Other.
+/// example, as App group `group_id` would write it. No group, or one that no
+/// longer exists, means Other.
 #[tauri::command]
 pub fn test_polish(
     state: State<'_, AppState>,
     text: String,
-    category: Option<StyleCategory>,
-) -> String {
+    group_id: Option<String>,
+) -> StyleExample {
     let settings = state.data.settings.get();
-    let category = category.unwrap_or(StyleCategory::Other);
+    let group = groups::group_by_id(
+        group_id.as_deref().unwrap_or(groups::OTHER_GROUP_ID),
+        &settings.app_groups,
+    );
     let dictionary = state.data.dictionary.get();
     let snippets = state.data.snippets.get();
     let ctx = PipelineContext {
         level: settings.cleanup_level,
-        style: settings.styles.get(category),
-        category,
+        style: group.style,
+        group_type: group.group_type,
         dictionary: &dictionary,
         snippets: &snippets,
     };
-    pipeline::run(&text, &ctx)
+    StyleExample {
+        text: pipeline::run(&text, &ctx),
+        group_id: group.id,
+        group_name: group.name,
+        style: group.style,
+    }
 }
 
 fn remove_by<T>(items: &mut Vec<T>, matches: impl Fn(&T) -> bool) -> CommandResult<()> {

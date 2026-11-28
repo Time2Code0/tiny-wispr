@@ -12,7 +12,8 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::words::{is_apostrophe, is_word_char};
-use super::{CleanupLevel, StyleCategory, WritingStyle, count_words};
+use super::{CleanupLevel, WritingStyle, count_words};
+use crate::groups::GroupType;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,7 +21,7 @@ pub struct PolishRequest {
     pub text: String,
     pub level: CleanupLevel,
     pub style: WritingStyle,
-    pub category: StyleCategory,
+    pub group_type: GroupType,
     /// Dictionary words the model must keep as spelled.
     pub vocabulary: Vec<String>,
     /// The model emits `<think>` blocks (e.g. DeepSeek R1 distills).
@@ -114,9 +115,9 @@ const EXAMPLES: &[Example] = &[
     },
 ];
 
-fn style_rule(style: WritingStyle, category: StyleCategory) -> Option<&'static str> {
-    match (style, category) {
-        (WritingStyle::Formal, StyleCategory::Email) => {
+fn style_rule(style: WritingStyle, group_type: GroupType) -> Option<&'static str> {
+    match (style, group_type) {
+        (WritingStyle::Formal, GroupType::Email) => {
             Some("- Write in a formal tone. Put a greeting and a sign-off on their own lines.")
         }
         (WritingStyle::Formal, _) => None,
@@ -140,7 +141,7 @@ pub fn build_prompt(req: &PolishRequest) -> ChatPrompt {
         CleanupLevel::None | CleanupLevel::Light => LIGHT_RULES,
     });
     system.push('\n');
-    if let Some(rule) = style_rule(req.style, req.category) {
+    if let Some(rule) = style_rule(req.style, req.group_type) {
         system.push_str(rule);
         system.push('\n');
     }
@@ -510,7 +511,7 @@ mod tests {
             text: text.into(),
             level,
             style: WritingStyle::Formal,
-            category: StyleCategory::Other,
+            group_type: GroupType::Writing,
             vocabulary: vec![],
             reasoning_model: false,
         }
@@ -572,7 +573,7 @@ mod tests {
         );
 
         req.style = WritingStyle::Formal;
-        req.category = StyleCategory::Email;
+        req.group_type = GroupType::Email;
         assert!(build_prompt(&req).system.contains("greeting"));
     }
 

@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tw_core::Settings;
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
+use tw_core::groups;
 use tw_core::settings::Languages;
+use tw_core::text::CleanupLevel;
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::polish::PolishRequest;
-use tw_core::text::{CleanupLevel, StyleCategory};
 use tw_stt::{SttError, TranscribeOptions};
 
 use super::{Deps, Polisher};
@@ -58,13 +59,14 @@ pub fn process(
     }
 
     let app = deps.desktop.frontmost_app();
-    let category = app
-        .as_ref()
-        .map_or(StyleCategory::Other, |app| app.category.style_category());
+    let group = app.as_ref().map_or_else(
+        || groups::group_by_id(groups::OTHER_GROUP_ID, &settings.app_groups),
+        |app| groups::group_for_app(app.id.as_deref(), &app.name, &settings.app_groups),
+    );
     let ctx = PipelineContext {
         level: settings.cleanup_level,
-        style: settings.styles.get(category),
-        category,
+        style: group.style,
+        group_type: group.group_type,
         dictionary: &dictionary,
         snippets: &snippets,
     };
@@ -115,7 +117,7 @@ pub fn format(
             text: text.clone(),
             level: ctx.level,
             style: ctx.style,
-            category: ctx.category,
+            group_type: ctx.group_type,
             vocabulary,
             reasoning_model: false,
         };

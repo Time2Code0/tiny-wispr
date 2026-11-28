@@ -3,7 +3,7 @@
 Whisper's output goes through a few steps before it's pasted. Everything runs on your computer.
 
 ```text
-speech → Whisper → spoken punctuation → fillers → (language model) → dictionary → snippets → style → pasted text
+speech → Whisper → spoken punctuation → fillers → (language model) → dictionary → snippets → app group's style → pasted text
 ```
 
 The first three steps below are about cleanup. The last three are yours to configure.
@@ -43,27 +43,36 @@ The app tries not to act when you're talking about punctuation rather than dicta
 
 "Um", "uh", "hmm" and stuttered words ("the the") are removed. The app is cautious: "uh huh" is an answer and stays, and a word like "that that" stays because it can be correct.
 
-## Styles
+## App groups and styles
 
-Tiny Wispr looks at the app you were in when you finished speaking and picks a writing style for it.
+Tiny Wispr looks at the app you were in when you finished speaking, finds its **app group**, and writes in that group's style.
 
-| Category | Apps |
-| --- | --- |
-| Personal messages | Messages, WhatsApp, Telegram, Signal, Discord and similar |
-| Work messages | Slack, Teams, Zoom, Mattermost and similar |
-| Email | Mail, Outlook, Spark, Superhuman and similar |
-| Other | Everything else: editors, documents, browsers, terminals |
-
-On the Style page, choose a style for each category. Each card shows a sample sentence.
-
-| Style | Result | Available in |
+| App group | Group type | Apps |
 | --- | --- | --- |
-| **Formal.** | Full capitals and punctuation. The default everywhere. | All |
-| **Casual** | Capitals kept, lighter punctuation. | All |
-| **very casual** | No capitals, lighter punctuation. | Personal messages |
-| **Excited!** | More exclamation marks. | Work messages, Email, Other |
+| Personal messages | Messages | Messages, WhatsApp, Telegram, Signal, Discord and similar |
+| Work messages | Messages | Slack, Teams, Zoom, Mattermost and similar |
+| Email | Email | Mail, Outlook, Spark, Superhuman and similar |
+| Developer tools | Developer | VS Code, Cursor, Zed, Xcode, JetBrains IDEs, Terminal, iTerm2, Ghostty and similar |
+| Other | Writing | Every app that isn't in another group: notes, documents, browsers |
 
-In the two messaging categories, Casual and very casual drop the final period of a short message. URLs, email addresses, paths and code keep their capitals and punctuation, and so do the words in your dictionary.
+An app is found by its id (the macOS bundle id, the Windows exe name or the Linux window class), then by its name. An app Tiny Wispr doesn't know goes to Other.
+
+The **group type** decides the built-in rules a group follows. For now only Messages has rules of its own (below); Developer behaves like Writing until its rules arrive in a later version. You can't move apps, add groups or change a group's type yet.
+
+On the Style page, each group has a card with its group type, its style, a sample sentence and its apps. Every style can be chosen in every group.
+
+| Style | Result |
+| --- | --- |
+| **Formal.** | Full capitals and punctuation. The default everywhere. |
+| **Casual** | Capitals kept, lighter punctuation. In a Messages group, the final period of a short message is dropped. |
+| **very casual** | No capitals at the start of sentences, no final period. |
+| **Excited!** | More exclamation marks. |
+
+URLs, email addresses, paths and code keep their capitals and punctuation, and so do the words in your dictionary.
+
+**Try it** at the bottom of the Style page runs the built-in rules on text you type, for the group you pick, and says which group and style it used.
+
+If you used Tiny Wispr before app groups, the style you chose for each category was carried over to the matching group on the first launch after the update. Developer tools took the style you had for Other, which code editors and terminals used before.
 
 ## Dictionary
 

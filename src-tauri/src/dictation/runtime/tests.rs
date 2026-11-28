@@ -118,6 +118,7 @@ impl Transcribers for FakeTranscribers {
 
 #[derive(Default)]
 struct FakeDesktop {
+    frontmost: Mutex<Option<AppInfo>>,
     inserted: Mutex<Vec<String>>,
     sounds: Mutex<Vec<Sound>>,
     fail_insert: AtomicBool,
@@ -125,7 +126,7 @@ struct FakeDesktop {
 
 impl Desktop for FakeDesktop {
     fn frontmost_app(&self) -> Option<AppInfo> {
-        None
+        lock(&self.frontmost).clone()
     }
 
     fn insert(&self, text: &str, _settings: &Settings) -> Result<(), String> {
@@ -338,6 +339,47 @@ fn hold_and_release_inserts_the_transcript_and_records_history() {
             DictationPhase::Idle
         ]
     );
+}
+
+#[test]
+fn the_frontmost_apps_group_style_reaches_the_pasted_text() {
+    use tw_core::WritingStyle::{Casual, Excited, VeryCasual};
+    use tw_core::groups::{EMAIL_ID, OTHER_GROUP_ID, WORK_MESSAGES_ID};
+    let app = |name: &str, id: &str| AppInfo {
+        name: name.into(),
+        id: Some(id.into()),
+    };
+    let cases = [
+        // Casual drops the final period only in a Messages group.
+        (
+            Some(app("Slack", "com.tinyspeck.slackmacgap")),
+            "Hello world",
+        ),
+        (Some(app("Mail", "com.apple.mail")), "Hello world!"),
+        // Developer tools keeps its default Style.
+        (
+            Some(app("Ghostty", "com.mitchellh.ghostty")),
+            "Hello world.",
+        ),
+        (Some(app("Notes", "com.apple.Notes")), "hello world"),
+        (None, "hello world"),
+    ];
+    for (frontmost, expected) in cases {
+        let mut h = Harness::new(Setup::default());
+        h.data
+            .settings
+            .update(|s| {
+                let groups = &mut s.app_groups;
+                groups.set_style(WORK_MESSAGES_ID, Casual).unwrap();
+                groups.set_style(EMAIL_ID, Excited).unwrap();
+                groups.set_style(OTHER_GROUP_ID, VeryCasual).unwrap();
+            })
+            .unwrap();
+        *lock(&h.desktop.frontmost) = frontmost.clone();
+        h.hold_and_release();
+        h.pump_until("insertion", |h| !h.inserted().is_empty());
+        assert_eq!(h.inserted(), vec![expected], "{frontmost:?}");
+    }
 }
 
 #[test]

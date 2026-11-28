@@ -1,4 +1,4 @@
-import type { CleanupLevel, StyleCategory, WritingStyle } from "./types";
+import type { CleanupLevel, GroupType, WritingStyle } from "./types";
 
 const WHITESPACE = /\s+/g;
 const TERMINAL = /[.!?…]$/;
@@ -13,7 +13,7 @@ export function approximatePolish(
   text: string,
   level: CleanupLevel,
   style: WritingStyle,
-  category: StyleCategory
+  groupType: GroupType
 ): string {
   const body = text.replace(WHITESPACE, " ").trim();
   if (level === "none" || body === "") {
@@ -25,7 +25,7 @@ export function approximatePolish(
     : `${capitalised}.`;
   switch (style) {
     case "casual":
-      return category === "personal" || category === "work"
+      return groupType === "messages"
         ? terminated.replace(FINAL_PERIOD, "")
         : terminated;
     case "veryCasual":
