@@ -454,7 +454,10 @@ fn very_casual(text: &'static str, polisher: Arc<dyn Polisher>) -> Harness {
         .settings
         .update(|s| {
             s.app_groups
-                .set_style(tw_core::groups::OTHER_GROUP_ID, tw_core::WritingStyle::VeryCasual)
+                .set_style(
+                    tw_core::groups::OTHER_GROUP_ID,
+                    tw_core::WritingStyle::VeryCasual,
+                )
                 .unwrap();
         })
         .unwrap();
@@ -490,10 +493,16 @@ fn snippet_expansions_reach_the_model_as_placeholders_and_come_back_exactly() {
         .snippets
         .update(|s| s.push(snippet("calendar link", "https://cal.example.com/Amelia")))
         .unwrap();
-    assert_eq!(h.dictate(), "Book a time here: https://cal.example.com/Amelia.");
+    assert_eq!(
+        h.dictate(),
+        "Book a time here: https://cal.example.com/Amelia."
+    );
     let request = &model.requests()[0];
     assert_eq!(request.placeholders.len(), 1);
-    assert!(request.text.contains(&request.placeholders[0]), "{request:?}");
+    assert!(
+        request.text.contains(&request.placeholders[0]),
+        "{request:?}"
+    );
     assert!(!request.text.contains("cal.example.com"), "{request:?}");
 }
 
@@ -505,7 +514,10 @@ fn a_lost_placeholder_pastes_the_text_before_polish_with_the_style_rules() {
         .snippets
         .update(|s| s.push(snippet("calendar link", "https://cal.example.com/Amelia")))
         .unwrap();
-    assert_eq!(h.dictate(), "book a time here, https://cal.example.com/Amelia");
+    assert_eq!(
+        h.dictate(),
+        "book a time here, https://cal.example.com/Amelia"
+    );
 }
 
 #[test]
@@ -542,7 +554,8 @@ fn dictionary_corrections_run_before_and_after_the_model() {
 
 #[test]
 fn long_dictations_are_polished_part_by_part() {
-    let sentence = "The garden project is on schedule and the new benches arrive on Tuesday morning. ";
+    let sentence =
+        "The garden project is on schedule and the new benches arrive on Tuesday morning. ";
     let text: &'static str = String::leak(format!(" {}", sentence.repeat(50)));
     // Every second part is rejected and falls back on its own.
     let calls = Arc::new(Mutex::new(0));

@@ -130,7 +130,9 @@ fn style_rule(style: WritingStyle, group_type: GroupType) -> String {
             "Write in a very casual tone, like a text message: start sentences in lowercase \
 (names keep their capitals) and leave out the final period."
         }
-        WritingStyle::Excited => "Write in an upbeat, excited tone and end with an exclamation mark.",
+        WritingStyle::Excited => {
+            "Write in an upbeat, excited tone and end with an exclamation mark."
+        }
     };
     let extra = match (style, group_type) {
         (WritingStyle::Formal, GroupType::Email) => {
@@ -743,10 +745,19 @@ mod tests {
         let cases: &[(&str, Result<(), RejectReason>)] = &[
             ("Here is [[1]] and [[2]].", Ok(())),
             ("[[2]] comes first, then [[1]]", Ok(())),
-            ("Here is [[1]] and the link.", Err(RejectReason::Placeholder)),
+            (
+                "Here is [[1]] and the link.",
+                Err(RejectReason::Placeholder),
+            ),
             ("Here is [[1]] and [ [2] ].", Err(RejectReason::Placeholder)),
-            ("Here is [[1]], [[1]] and [[2]].", Err(RejectReason::Placeholder)),
-            ("Here is [[1]], [[2]] and [[3]].", Err(RejectReason::Placeholder)),
+            (
+                "Here is [[1]], [[1]] and [[2]].",
+                Err(RejectReason::Placeholder),
+            ),
+            (
+                "Here is [[1]], [[2]] and [[3]].",
+                Err(RejectReason::Placeholder),
+            ),
         ];
         for (output, want) in cases {
             assert_eq!(check_placeholders(&kept, output), *want, "{output:?}");

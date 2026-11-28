@@ -6,8 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tw_core::text::polish::{
-    PolishRequest, RejectReason, build_prompt, check_placeholders, is_acceptable,
-    sanitize_output, should_polish, split_for_polish,
+    PolishRequest, RejectReason, build_prompt, check_placeholders, is_acceptable, sanitize_output,
+    should_polish, split_for_polish,
 };
 
 use crate::client::{CancelHandle, LlmClient, LlmError};

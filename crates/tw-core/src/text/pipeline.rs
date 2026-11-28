@@ -497,7 +497,10 @@ mod tests {
         let (_, text) = polished("I built tiny whisper, see calendar link", &c, |_| {
             Some("I built Tiny Whisper.  See [[1]]".into())
         });
-        assert_eq!(text, "I built Tiny Wispr. See https://cal.example.com/Amelia  ");
+        assert_eq!(
+            text,
+            "I built Tiny Wispr. See https://cal.example.com/Amelia  "
+        );
     }
 
     #[test]
@@ -541,7 +544,11 @@ mod tests {
         let cases = [
             ("Calendar link.", &light, "https://cal.example.com/Amelia"),
             ("Thanks, Anna", &light, "Thanks, Anna"),
-            ("Thanks, calendar link", &light, "Thanks, https://cal.example.com/Amelia"),
+            (
+                "Thanks, calendar link",
+                &light,
+                "Thanks, https://cal.example.com/Amelia",
+            ),
             (
                 "um so we ship on friday",
                 &raw_level,
@@ -592,7 +599,10 @@ mod tests {
         let text = prepared.finish(&answers, &c).text;
         let (first, second) = text.split_once("\n\n").unwrap();
         assert!(first.starts_with("THE GARDEN") && first.ends_with("TUESDAY."));
-        assert!(second.starts_with("The garden") && second.ends_with("Tuesday!"), "{second:?}");
+        assert!(
+            second.starts_with("The garden") && second.ends_with("Tuesday!"),
+            "{second:?}"
+        );
     }
 
     #[test]
