@@ -130,17 +130,13 @@ fn style_rule(style: WritingStyle, group_type: GroupType) -> String {
             "Tone: very casual, like a text message: sentences start in lowercase \
 (names keep their capitals) and there is no period at the end."
         }
-        WritingStyle::Excited => {
-            "Tone: upbeat and excited, ending with an exclamation mark (!)."
-        }
+        WritingStyle::Excited => "Tone: upbeat and excited, ending with an exclamation mark (!).",
     };
     let extra = match (style, group_type) {
         (WritingStyle::Formal, GroupType::Email) => {
             " Put a greeting and a sign-off on their own lines."
         }
-        (WritingStyle::Casual, GroupType::Messages) => {
-            " A short message has no period at the end."
-        }
+        (WritingStyle::Casual, GroupType::Messages) => " A short message has no period at the end.",
         _ => "",
     };
     format!("- {rule}{extra}")
