@@ -3,10 +3,12 @@
 Whisper's output goes through a few steps before it's pasted. Everything runs on your computer.
 
 ```text
-speech → Whisper → spoken punctuation → fillers → (language model) → dictionary → snippets → app group's style → pasted text
+speech → Whisper → spoken punctuation → fillers → dictionary → snippets → language model → dictionary again → pasted text
 ```
 
-The first three steps below are about cleanup. The last three are yours to configure.
+Without a language model, the app group's style rules take the language model's place.
+
+The exact steps run first: spoken punctuation, fillers and stutters, your dictionary and your snippets. The language model then gets text with your corrections already in it, so it works from the words you meant, and does what rules can't do reliably: grammar, spelling, punctuation and capitals, self-corrections, lists and the style. Your dictionary is checked once more afterwards, because a model sometimes turns a name back into a common word ("Wispr" into "Whisper").
 
 ## Cleanup level
 
@@ -20,7 +22,9 @@ Pick a level on the Style page.
 
 Without a language model, Light and Medium behave the same: only the rule-based steps run. The language model is optional, and set up on the [Models](models.md) page.
 
-The model is skipped when it wouldn't help: one- and two-word dictations, short sentences that already read cleanly, and very long dictations (over 500 words, which would take too long). If it fails, or returns text that doesn't look like what you said (new words, a much shorter or longer text, an answer instead of your words), the rule-based text is pasted instead.
+The model is skipped for one- and two-word dictations and for a dictation that is only a snippet trigger. Long dictations are polished a few sentences at a time and come out as paragraphs.
+
+If the model fails, or returns text that doesn't look like what you said (new words, a much shorter or longer text, an answer instead of your words, a snippet left out or changed), the text from before the model is pasted, with the style rules applied. In a long dictation this happens only for the part the model got wrong.
 
 ### Spoken punctuation
 
@@ -61,6 +65,10 @@ The **group type** decides the built-in rules a group follows. For now only Mess
 
 On the Style page, each group has a card with its group type, its style, a sample sentence and its apps. Every style can be chosen in every group.
 
+With a language model, the style and the group type are part of what the model is told, so it writes in that style itself: a formal email gets its greeting and sign-off on their own lines, and very casual text reads like a text message rather than mechanically lowercased. No style rule runs after the model.
+
+Without a language model, or when it fails, fixed rules apply the style:
+
 | Style | Result |
 | --- | --- |
 | **Formal.** | Full capitals and punctuation. The default everywhere. |
@@ -70,7 +78,7 @@ On the Style page, each group has a card with its group type, its style, a sampl
 
 URLs, email addresses, paths and code keep their capitals and punctuation, and so do the words in your dictionary.
 
-**Try it** at the bottom of the Style page runs the built-in rules on text you type, for the group you pick, and says which group and style it used.
+**Try it** at the bottom of the Style page runs the style rules on text you type, for the group you pick, and says which group and style it used.
 
 If you used Tiny Wispr before app groups, the style you chose for each category was carried over to the matching group on the first launch after the update. Developer tools took the style you had for Other, which code editors and terminals used before.
 
@@ -83,16 +91,17 @@ The dictionary has two jobs, on the Dictionary page:
 
 Matching is whole-word and ignores case. The longest phrase wins, possessives follow ("Bob's"), and your saved capitalisation is used. Words and misspellings can be up to 60 characters. The same word can't be added twice, and a misspelling can't equal its own word.
 
-Each correction counts towards the "fixes made" number on Home.
+Corrections apply before the language model and again after it. Each correction counts towards the "fixes made" number on Home, once.
 
 ## Snippets
 
 A snippet is a trigger phrase that expands into longer text, such as "calendar link" → your booking URL. Say the trigger on its own, or inside a sentence. Matching ignores case, and the longest trigger wins.
 
-- A dictation that is only the trigger becomes exactly the expansion, without added punctuation.
+- A dictation that is only the trigger becomes exactly the expansion, without added punctuation, and skips the language model.
+- The language model never sees or changes an expansion: it gets a placeholder in its place and must keep it. If it drops or changes the placeholder, its answer is thrown away.
 - Triggers are up to 60 characters; expansions up to 4,000.
 - A trigger can't repeat another one or be the same as a dictionary correction. You get a warning if two triggers are very close, such as one containing the other.
 
 ## Try it without dictating
 
-The Style page has a live example: type a sentence and see how your cleanup level, style, dictionary and snippets change it. It only uses the rule-based steps, so it shows what the language model would start from.
+The Style page has a live example: type a sentence and see how your cleanup level, style, dictionary and snippets change it. It doesn't use the language model, so it shows what is pasted without one, or when the model fails.

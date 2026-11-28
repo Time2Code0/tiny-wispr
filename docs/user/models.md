@@ -38,8 +38,8 @@ Setup recommends one for your computer and lists it first. If you skipped it the
 
 - Without one, you still get spoken punctuation, filler removal, the dictionary, snippets and styles. Choose **No language model** on the Models page to turn polish off.
 - The catalog has small models in four families: Llama, Qwen, Ministral and DeepSeek (the DeepSeek models "think" first and are slower). Smaller ones are quick; larger ones write more carefully.
-- Very short dictations, short sentences that already read cleanly, and very long ones (over 500 words, which would take too long) skip the model. They're still cleaned up by the rule-based steps.
-- If the model fails or returns something that doesn't look like your text, the rule-based text is pasted instead.
+- One- and two-word dictations, and a dictation that is only a snippet trigger, skip the model. Long dictations are polished a few sentences at a time.
+- If the model fails or returns something that doesn't look like your text, the text from before the model is pasted, with your app group's style rules applied. See [Text and style](text-and-style.md).
 
 ## Downloads
 

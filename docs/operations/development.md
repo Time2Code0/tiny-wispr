@@ -89,7 +89,7 @@ RUST_LOG=debug pnpm tauri dev                  # includes every dictation event
 RUST_LOG=tiny_wispr_lib=debug,tw_os=debug pnpm tauri dev
 ```
 
-The runtime logs each state change at `info` (`dictation state … phase=…`), each transcription with the audio and processing time, and polish failures with their reason ("kept the rule-based text"). Those lines answer most "why did it do that" questions.
+The runtime logs each state change at `info` (`dictation state … phase=…`), each transcription with the audio and processing time, and polish failures with their reason ("pasted the text from before polish"). Those lines answer most "why did it do that" questions.
 
 ## Layout of the local environment
 

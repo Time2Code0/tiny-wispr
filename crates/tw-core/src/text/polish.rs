@@ -1,11 +1,11 @@
 //! LLM polish: prompt building and output checks. The model itself runs in
 //! `tw-llm-worker`; this module only deals with text.
 //!
-//! The rule-based steps have already turned spoken punctuation into symbols
-//! and removed hesitation fillers ("um", "uh") and stutters before the model
-//! sees the text, and the dictionary, snippets and style rules run after it.
-//! So the prompt only asks for what rules can't do: discourse fillers, false
-//! starts and self-corrections, grammar, lists and paragraphs.
+//! Before the model sees the text, spoken punctuation is already symbols,
+//! hesitation fillers ("um", "uh") and stutters are gone, the dictionary is
+//! applied and Snippet expansions are placeholders (ADR 0001). So the prompt
+//! asks for what rules can't do: discourse fillers, false starts and
+//! self-corrections, grammar, lists, paragraphs and the Style.
 
 use std::collections::HashSet;
 
@@ -355,7 +355,7 @@ pub enum RejectReason {
 }
 
 /// Checks a sanitised polish against its input; the caller keeps the
-/// rule-based text on `Err`.
+/// text from before Polish on `Err`.
 pub fn is_acceptable(input: &str, output: &str, level: CleanupLevel) -> Result<(), RejectReason> {
     let output = output.trim();
     if output.is_empty() {

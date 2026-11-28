@@ -90,8 +90,8 @@ struct State {
 }
 
 /// Polishes dictated text with a local model in `tw-llm-worker`: one call
-/// per dictation, safe to share between threads. Every failure means "keep
-/// the rule-based text".
+/// per part of a dictation, safe to share between threads. Every failure means "keep
+/// the text from before Polish".
 pub struct LlmPolisher {
     state: Arc<Mutex<State>>,
     cancel: CancelHandle,

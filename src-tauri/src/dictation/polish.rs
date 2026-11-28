@@ -73,7 +73,7 @@ impl Polisher for LlmPolish {
         match self.polisher.polish(request) {
             Ok(text) => Some(text),
             Err(err) => {
-                tracing::info!(%err, "kept the rule-based text");
+                tracing::info!(%err, "pasted the text from before polish");
                 None
             }
         }
