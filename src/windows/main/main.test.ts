@@ -1,4 +1,4 @@
-import type { AppGroup, HistoryEntry } from "@/lib/ipc";
+import type { HistoryEntry } from "@/lib/ipc";
 
 import { describe, expect, it } from "vitest";
 
@@ -11,7 +11,7 @@ import {
   wasEdited,
 } from "./home/format";
 import { hashFor, homeHash, homeTabFromHash, parseHash } from "./route";
-import { appsSummary, STYLE_ORDER, STYLES, styleSample } from "./style/styles";
+import { STYLE_ORDER, STYLES, styleSample } from "./style/styles";
 import {
   expansionIssue,
   isDuplicate,
@@ -208,24 +208,5 @@ describe("style samples", () => {
 
   it("offers every style in every group", () => {
     expect([...STYLE_ORDER].sort()).toEqual(Object.keys(STYLES).sort());
-  });
-
-  it("summarises a group's apps", () => {
-    const group = (names: string[]): AppGroup => ({
-      apps: names.map((name) => ({ id: name.toLowerCase(), name })),
-      builtIn: true,
-      groupType: "messages",
-      id: "work-messages",
-      name: "Work messages",
-      style: "formal",
-    });
-    expect(appsSummary(group([]))).toBe(
-      "Every app that isn't in another group."
-    );
-    expect(appsSummary(group(["Mail"]))).toBe("Mail.");
-    expect(appsSummary(group(["Slack", "Zoom"]))).toBe("Slack and Zoom.");
-    expect(appsSummary(group(["A", "B", "C", "D", "E", "F"]))).toBe(
-      "A, B, C, D and 2 more."
-    );
   });
 });

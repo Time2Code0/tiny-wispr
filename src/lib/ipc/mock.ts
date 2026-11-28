@@ -50,8 +50,13 @@ import {
   adoptLegacyStyles,
   appGroups,
   groupById,
+  groupForApp,
   type LegacyStyles,
+  mockIcon,
   OTHER_GROUP_ID,
+  placeApp,
+  recentApps,
+  restoreDefaults,
   updateGroup,
 } from "./mock-groups";
 import { validateHotkey } from "./mock-hotkey";
@@ -713,7 +718,12 @@ export function migrateSettings(
   platform: Platform
 ): Settings {
   const { styles, ...rest } = stored;
-  const settings = { ...defaultSettings(platform), ...rest };
+  const defaults = defaultSettings(platform);
+  const settings = {
+    ...defaults,
+    ...rest,
+    appGroups: { ...defaults.appGroups, ...rest.appGroups },
+  };
   return styles
     ? {
         ...settings,
@@ -1159,6 +1169,7 @@ export function createMockBackend(): Backend {
   });
 
   const handlers: Handlers = {
+    app_icon: ({ appId }) => mockIcon(appId),
     cancel_dictation: () => {
       if (state.dictation.phase === "listening") {
         showNotice("cancelled");
@@ -1337,6 +1348,11 @@ export function createMockBackend(): Backend {
     list_microphones: () => state.microphones,
     list_models: () => state.models,
     list_network_log: () => state.networkLog,
+    list_recent_apps: () =>
+      recentApps(state.history.map((e) => e.app)).map((app) => ({
+        ...app,
+        groupId: groupForApp(app.id, app.name, state.settings.appGroups).id,
+      })),
     list_snippets: () => state.snippets,
     open_main_window: ({ route }) => {
       if (isMainPage()) {
@@ -1353,6 +1369,13 @@ export function createMockBackend(): Backend {
       }
       return null;
     },
+    place_app: ({ app, groupId }) => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: placeApp(state.settings.appGroups, app, groupId),
+      });
+      return appGroups(next.appGroups);
+    },
     request_permission: ({ kind }) => {
       setTimeout(() => {
         state.permissions = { ...state.permissions, [kind]: "granted" };
@@ -1367,6 +1390,13 @@ export function createMockBackend(): Backend {
           shortcuts: defaultSettings(platform).shortcuts,
         })
       ),
+    restore_default_groups: () => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: restoreDefaults(state.settings.appGroups),
+      });
+      return appGroups(next.appGroups);
+    },
     save_file_transcript: () => true,
     set_pill_hit_regions: ({ rects }) => {
       state.hitRegions = rects;

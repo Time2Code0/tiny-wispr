@@ -73,6 +73,12 @@ export interface AppRef {
   name: string;
 }
 
+/** An app from history that can be added to a group, and the group it's in
+ * now. */
+export interface RecentApp extends AppRef {
+  groupId: string;
+}
+
 /** A group as the user sees it: the built-in defaults with their changes. */
 export interface AppGroup {
   /** Empty for Other, which catches every app that is in no group. */
@@ -88,8 +94,17 @@ export interface GroupChange {
   style?: WritingStyle;
 }
 
-/** The user's differences from the built-in groups, by group id. */
+/** Where the user put one app themselves. */
+export interface AppPlacement {
+  /** The group id. Other means a built-in app was removed from its group. */
+  group: string;
+  name: string;
+}
+
+/** The user's differences from the built-in groups: settings by group id,
+ * and the apps they placed themselves by app key (lowercased id, no `.exe`). */
 export interface AppGroupChanges {
+  apps: Record<string, AppPlacement>;
   groups: Record<string, GroupChange>;
 }
 
@@ -527,6 +542,8 @@ export type UpdateState =
 
 /** Every command: its arguments (camelCase, as Tauri expects) and result. */
 export interface Commands {
+  /** An app's icon as a `data:` URL, cached per app id; null when it has none. */
+  app_icon: { args: { appId: string }; result: string | null };
   cancel_dictation: { args: undefined; result: null };
   cancel_download: { args: { id: string }; result: null };
   cancel_file_transcription: { args: { jobId: string }; result: null };
@@ -571,6 +588,8 @@ export interface Commands {
   list_models: { args: undefined; result: ModelInfo[] };
   /** Oldest first, as recorded. */
   list_network_log: { args: undefined; result: NetworkRequest[] };
+  /** Apps dictated into, most recent first, each once. */
+  list_recent_apps: { args: undefined; result: RecentApp[] };
   list_snippets: { args: undefined; result: Snippet[] };
   open_main_window: { args: { route: MainRoute | null }; result: null };
   open_permission_settings: {
@@ -578,8 +597,12 @@ export interface Commands {
     result: null;
   };
   paste_last_transcript: { args: undefined; result: null };
+  /** Moves `app` to `groupId`, out of any other group; Other removes it. */
+  place_app: { args: { app: AppRef; groupId: string }; result: AppGroup[] };
   request_permission: { args: { kind: PermissionKind }; result: null };
   reset_shortcuts: { args: undefined; result: Settings };
+  /** Drops changes to built-in groups and apps; keeps the user's own apps. */
+  restore_default_groups: { args: undefined; result: AppGroup[] };
   /** Opens a save dialog; false when the person cancels it. */
   save_file_transcript: {
     args: { fileName: string; text: string };

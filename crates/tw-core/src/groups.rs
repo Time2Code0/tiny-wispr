@@ -40,6 +40,27 @@ pub struct AppRef {
     pub name: String,
 }
 
+/// An app from history that can be added to a group, with the group it is
+/// in now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentApp {
+    pub id: String,
+    pub name: String,
+    pub group_id: String,
+}
+
+/// `apps` with the group each one is in now.
+pub fn with_groups(apps: Vec<AppRef>, changes: &AppGroupChanges) -> Vec<RecentApp> {
+    apps.into_iter()
+        .map(|app| RecentApp {
+            group_id: group_for_app(Some(&app.id), &app.name, changes).id,
+            id: app.id,
+            name: app.name,
+        })
+        .collect()
+}
+
 /// A group as the user sees it: the built-in defaults with their changes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -647,6 +668,29 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(listed.len(), unique.len(), "an app is in one group");
+    }
+
+    #[test]
+    fn recent_apps_say_which_group_they_are_in() {
+        let mut changes = AppGroupChanges::default();
+        changes
+            .place_app(&app_ref("slack", "Slack"), EMAIL_ID)
+            .unwrap();
+        let apps = vec![
+            app_ref("slack.exe", "Slack"),
+            app_ref("com.apple.Notes", "Notes"),
+        ];
+        let groups: Vec<(String, String)> = with_groups(apps, &changes)
+            .into_iter()
+            .map(|app| (app.id, app.group_id))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                ("slack.exe".to_owned(), EMAIL_ID.to_owned()),
+                ("com.apple.Notes".to_owned(), OTHER_GROUP_ID.to_owned()),
+            ]
+        );
     }
 
     #[test]

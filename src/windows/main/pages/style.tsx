@@ -1,5 +1,6 @@
 import type {
   AppGroup,
+  AppRef,
   CleanupLevel,
   StyleExample,
   WritingStyle,
@@ -8,6 +9,16 @@ import type {
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { CleanupLevelCards } from "@/components/cleanup-level-cards";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,15 +33,18 @@ import { useIpcQuery } from "@/hooks/use-ipc-query";
 import {
   listAppGroups,
   listModels,
+  placeApp,
+  restoreDefaultGroups,
   testPolish,
   updateAppGroup,
 } from "@/lib/ipc";
 
 import { Page, Section } from "../page";
 import { hashFor } from "../route";
+import { GroupApps, type PlaceApp } from "../style/group-apps";
 import {
-  appsSummary,
   GROUP_TYPES,
+  OTHER_GROUP_ID,
   STYLE_ORDER,
   STYLES,
   styleSample,
@@ -52,10 +66,14 @@ const isStyle = (value: unknown): value is WritingStyle =>
 
 function GroupCard({
   group,
+  groups,
   onChange,
+  onPlace,
 }: {
   group: AppGroup;
+  groups: AppGroup[];
   onChange: (id: string, style: WritingStyle) => void;
+  onPlace: PlaceApp;
 }) {
   const change = useCallback(
     (next: unknown) => {
@@ -96,10 +114,54 @@ function GroupCard({
       <p className="font-redaction text-base text-foreground">
         {styleSample(group.style, group.groupType)}
       </p>
-      <p className="text-pretty text-foreground-muted text-xs">
-        {appsSummary(group)}
-      </p>
+      {group.id === OTHER_GROUP_ID ? (
+        <p className="text-pretty text-foreground-muted text-xs">
+          Every app that isn't in another group.
+        </p>
+      ) : (
+        <GroupApps group={group} groups={groups} onPlace={onPlace} />
+      )}
     </li>
+  );
+}
+
+function RestoreGroups({ onRestore }: { onRestore: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const restore = useCallback(async () => {
+    setPending(true);
+    try {
+      await onRestore();
+      setOpen(false);
+    } finally {
+      setPending(false);
+    }
+  }, [onRestore]);
+  return (
+    <AlertDialog onOpenChange={setOpen} open={open}>
+      <AlertDialogTrigger
+        render={<Button size="sm" type="button" variant="ghost" />}
+      >
+        Restore default groups
+      </AlertDialogTrigger>
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Restore default groups?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The built-in groups get their styles and apps back. Apps you added
+            yourself stay where you put them.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button type="button" variant="ghost" />}>
+            Cancel
+          </AlertDialogClose>
+          <Button loading={pending} onClick={restore} type="button">
+            Restore
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }
 
@@ -228,9 +290,9 @@ export function StylePage() {
     (cleanupLevel: CleanupLevel) => save({ cleanupLevel }),
     [save]
   );
-  const changeStyle = useCallback(async (id: string, style: WritingStyle) => {
+  const saveGroups = useCallback(async (change: () => Promise<unknown>) => {
     try {
-      await updateAppGroup(id, { style });
+      await change();
       setSaveError(null);
       setSaved(Date.now());
     } catch (caught) {
@@ -239,6 +301,20 @@ export function StylePage() {
       );
     }
   }, []);
+  const changeStyle = useCallback(
+    (id: string, style: WritingStyle) =>
+      saveGroups(() => updateAppGroup(id, { style })),
+    [saveGroups]
+  );
+  const place = useCallback(
+    (app: AppRef, groupId: string) =>
+      saveGroups(() => placeApp({ id: app.id, name: app.name }, groupId)),
+    [saveGroups]
+  );
+  const restore = useCallback(
+    () => saveGroups(restoreDefaultGroups),
+    [saveGroups]
+  );
 
   if (!settings) {
     return <Page title="Style" />;
@@ -282,17 +358,26 @@ export function StylePage() {
 
       <Section
         action={
-          <span aria-live="polite" className="text-foreground-muted text-xs">
-            {saved ? "Saved" : ""}
-          </span>
+          <div className="flex items-center gap-3">
+            <span aria-live="polite" className="text-foreground-muted text-xs">
+              {saved ? "Saved" : ""}
+            </span>
+            <RestoreGroups onRestore={restore} />
+          </div>
         }
-        description="Each app group has its own style. Tiny Wispr uses the group of the app you're dictating into, or Other."
+        description="Each app group has its own style. Tiny Wispr uses the group of the app you're dictating into, or Other. Click an app to move it to another group."
         title="App groups"
       >
         {groups.data ? (
           <ul className="flex flex-col gap-2">
             {groups.data.map((group) => (
-              <GroupCard group={group} key={group.id} onChange={changeStyle} />
+              <GroupCard
+                group={group}
+                groups={groups.data ?? []}
+                key={group.id}
+                onChange={changeStyle}
+                onPlace={place}
+              />
             ))}
           </ul>
         ) : null}

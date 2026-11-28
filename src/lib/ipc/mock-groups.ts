@@ -2,6 +2,7 @@ import type {
   AppGroup,
   AppGroupChanges,
   AppGroupUpdate,
+  AppRef,
   GroupType,
   WritingStyle,
 } from "./types";
@@ -264,16 +265,34 @@ const BUILT_IN_APPS: readonly {
   { group: "developer-tools", ids: ["konsole"], name: "Konsole" },
 ];
 
+type BuiltInApp = (typeof BUILT_IN_APPS)[number];
+
+const EXE = /\.exe$/;
+
+/** Mirrors `app_key`: trimmed, lowercased, without `.exe`. */
+export const appKey = (id: string) => id.trim().toLowerCase().replace(EXE, "");
+
+const builtInApp = (key: string) =>
+  BUILT_IN_APPS.find((app) => app.ids.includes(key));
+
+/** The user's placement of a built-in app under any of its ids. */
+const placementOf = (app: BuiltInApp, changes: AppGroupChanges) =>
+  app.ids.map((id) => changes.apps[id]).find(Boolean);
+
 function resolve(
   group: (typeof BUILT_IN_GROUPS)[number],
   changes: AppGroupChanges
 ): AppGroup {
   const change = changes.groups[group.id];
+  const builtIn = BUILT_IN_APPS.filter(
+    (app) => (placementOf(app, changes)?.group ?? app.group) === group.id
+  ).map((app) => ({ id: app.ids[0] ?? "", name: app.name }));
+  const placed = Object.entries(changes.apps)
+    .filter(([key, p]) => p.group === group.id && !builtInApp(key))
+    .map(([id, p]) => ({ id, name: p.name }))
+    .sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
   return {
-    apps: BUILT_IN_APPS.filter((app) => app.group === group.id).map((app) => ({
-      id: app.ids[0] ?? "",
-      name: app.name,
-    })),
+    apps: group.id === OTHER_GROUP_ID ? [] : [...builtIn, ...placed],
     builtIn: true,
     groupType: group.groupType,
     id: group.id,
@@ -294,21 +313,106 @@ export const appGroups = (changes: AppGroupChanges): AppGroup[] =>
 export const groupById = (id: string, changes: AppGroupChanges): AppGroup =>
   resolve(BUILT_IN_GROUPS.find((g) => g.id === id) ?? other(), changes);
 
-/** The group of an app by its id, then its name, then Other. */
+/** Mirrors `group_for_app`: the user's placement, then the built-in default,
+ * then Other; the id first, then the name. */
 export function groupForApp(
   id: string | null,
   name: string,
   changes: AppGroupChanges
 ): AppGroup {
-  const lookup = (key: string) => {
-    const lowered = key.trim().toLowerCase().replace(EXE, "");
-    return BUILT_IN_APPS.find((app) => app.ids.includes(lowered))?.group;
+  const lookup = (raw: string) => {
+    const key = appKey(raw);
+    if (!key) {
+      return;
+    }
+    const known = builtInApp(key);
+    return known
+      ? (placementOf(known, changes)?.group ?? known.group)
+      : changes.apps[key]?.group;
   };
   const group = (id === null ? undefined : lookup(id)) ?? lookup(name);
   return groupById(group ?? OTHER_GROUP_ID, changes);
 }
 
-const EXE = /\.exe$/;
+const findGroup = (id: string) => {
+  const group = BUILT_IN_GROUPS.find((g) => g.id === id);
+  if (!group) {
+    throw new IpcError("notFound", "That group no longer exists");
+  }
+  return group;
+};
+
+/** Mirrors `AppGroupChanges::place_app`: Other removes the app from its
+ * group, and placing an app where it starts leaves no difference. */
+export function placeApp(
+  changes: AppGroupChanges,
+  app: AppRef,
+  groupId: string
+): AppGroupChanges {
+  findGroup(groupId);
+  const key = appKey(app.id);
+  if (!key) {
+    throw new IpcError("invalidInput", "That app has no name or id");
+  }
+  const known = builtInApp(key);
+  const apps = Object.fromEntries(
+    Object.entries(changes.apps).filter(([k]) =>
+      known ? !known.ids.includes(k) : k !== key
+    )
+  );
+  if (groupId !== (known?.group ?? OTHER_GROUP_ID)) {
+    const name = app.name.trim() || known?.name || app.id.trim();
+    apps[known?.ids[0] ?? key] = { group: groupId, name };
+  }
+  return { ...changes, apps };
+}
+
+const RECENT_APPS = 20;
+
+/** Mirrors `HistoryStore::recent_apps`; `apps` come newest first. An app
+ * without an id goes by its name. */
+export function recentApps(
+  apps: readonly ({ id: string | null; name: string } | null)[]
+): AppRef[] {
+  const seen = new Set<string>();
+  const recent: AppRef[] = [];
+  for (const app of apps) {
+    const name = app?.name.trim() ?? "";
+    const id = app?.id?.trim() || name;
+    if (id && !seen.has(appKey(id)) && recent.length < RECENT_APPS) {
+      seen.add(appKey(id));
+      recent.push({ id, name: name || id });
+    }
+  }
+  return recent;
+}
+
+/** A stand-in for `app_icon`: a letter tile for built-in apps and none for
+ * the rest, so both the icon and the placeholder show. */
+export function mockIcon(id: string): string | null {
+  const known = builtInApp(appKey(id));
+  if (!known) {
+    return null;
+  }
+  const letter = known.name.charAt(0).toUpperCase();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#8a8a8a"/><text x="32" y="43" font-family="system-ui" font-size="30" font-weight="600" fill="#fff" text-anchor="middle">${letter}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/** Mirrors `AppGroupChanges::restore_defaults`. */
+export function restoreDefaults(changes: AppGroupChanges): AppGroupChanges {
+  return {
+    ...changes,
+    apps: Object.fromEntries(
+      Object.entries(changes.apps).filter(([key]) => !builtInApp(key))
+    ),
+    groups: Object.fromEntries(
+      Object.entries(changes.groups).filter(
+        ([id]) => !BUILT_IN_GROUPS.some((g) => g.id === id)
+      )
+    ),
+  };
+}
 
 /** Mirrors `AppGroupChanges::update`. Back to a default leaves no difference. */
 export function updateGroup(
@@ -316,10 +420,7 @@ export function updateGroup(
   id: string,
   update: AppGroupUpdate
 ): AppGroupChanges {
-  const group = BUILT_IN_GROUPS.find((g) => g.id === id);
-  if (!group) {
-    throw new IpcError("notFound", "That group no longer exists");
-  }
+  const group = findGroup(id);
   if (update.style === undefined) {
     return changes;
   }
