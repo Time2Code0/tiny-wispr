@@ -15,7 +15,7 @@ use crate::models::voice_model_path;
 use crate::state::lock;
 
 /// A loaded model holds 0.3–3 GB; reloading takes up to a second.
-const IDLE_LIMIT: Duration = Duration::from_secs(10 * 60);
+pub(super) const IDLE_LIMIT: Duration = Duration::from_secs(10 * 60);
 const IDLE_CHECK_EVERY: Duration = Duration::from_secs(60);
 
 pub struct WhisperModels {

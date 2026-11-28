@@ -51,4 +51,4 @@ The "On this computer" list at the bottom of the page shows the space your model
 
 ## Switching
 
-Choose **Use** on a downloaded model. The change applies to the next dictation. A voice model stays in memory for 10 minutes after you last dictate and a language model for 5, then both are released so the app doesn't hold gigabytes while idle. The next dictation loads it again, which takes up to a second or two.
+Choose **Use** on a downloaded model. The change applies to the next dictation. The voice model and the language model stay in memory for 10 minutes after you last dictate, then both are released so the app doesn't hold gigabytes while idle. The next dictation loads it again, which takes up to a second or two.
