@@ -55,11 +55,20 @@ Tiny Wispr looks at the app you were in when you finished speaking, finds its **
 | Developer tools | Developer | VS Code, Cursor, Zed, Xcode, JetBrains IDEs, Terminal, iTerm2, Ghostty and similar |
 | Other | Writing | Every app that isn't in another group: notes, documents, browsers |
 
-An app is found by its id (the macOS bundle id, the Windows exe name or the Linux window class), then by its name. An app Tiny Wispr doesn't know goes to Other.
+An app is found by its id (the macOS bundle id, the Windows exe name or the Linux window class), then by its name. Tiny Wispr uses the group you put the app in yourself, then the group it's in by default, then Other. An app is in one group at a time.
 
-The **group type** decides the built-in rules a group follows. For now only Messages has rules of its own (below); Developer behaves like Writing until its rules arrive in a later version. You can't move apps, add groups or change a group's type yet.
+The **group type** decides the built-in rules a group follows. For now only Messages has rules of its own (below); Developer behaves like Writing until its rules arrive in a later version. You can't add, rename or delete groups or change a group's type yet.
 
-On the Style page, each group has a card with its group type, its style, a sample sentence and its apps. Every style can be chosen in every group.
+On the Style page, each group has a card with its group type, its style, a sample sentence and its apps, each with its icon. Every style can be chosen in every group.
+
+- **Move an app:** click it and choose another group. It leaves the group it was in.
+- **Remove an app:** click it and choose **Remove from** the group. It goes back to Other.
+- **Add an app:** click **Add app** on a group and pick one of the apps you've dictated into. The menu says which group each one is in now. Adding apps that are open now or by choosing the app file comes in a later version.
+- **Restore default groups** puts the built-in groups' styles and apps back. Apps Tiny Wispr doesn't know that you added yourself stay where you put them.
+
+Your changes are kept as changes, so when an update teaches Tiny Wispr a new app, it arrives in its default group unless you placed it yourself.
+
+Icons come from the app itself: on macOS from the app bundle, on Linux from the app's `.desktop` entry. Windows shows a plain tile for now, as does any app whose icon can't be found.
 
 | Style | Result |
 | --- | --- |

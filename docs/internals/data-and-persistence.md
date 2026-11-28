@@ -35,7 +35,14 @@ Take the minimum from the lock: `read(|v| …)` avoids cloning a big value, and 
 
 On load, `Settings::migrate` moves settings from older versions into their current place, and `SettingsStore::load` saves the file once when it changed anything. So far that is one migration: the four per-category `styles` from before App groups are written into the matching groups in `appGroups` (Developer tools takes Other's style, which code editors and terminals used before), unless the group already has a change. `styles` is read but never written back.
 
-`appGroups` holds only the user's **differences** from the built-in App groups, which live in code (`tw_core::groups`): today a changed Style per group id. A Style set back to the group's default leaves no entry. Keeping differences rather than a copy means an update that adds an app to a built-in group reaches users who never touched it. It is changed through `update_app_group`, not `update_settings`.
+`appGroups` holds only the user's **differences** from the built-in App groups, which live in code (`tw_core::groups`):
+
+- `groups`: a changed Style per group id.
+- `apps`: the apps the user placed themselves, by app key (the id trimmed, lowercased, without `.exe`), as `{ name, group }`. A built-in app is stored under the first id of its row in `BUILT_IN_APPS` and found under any of its ids. `group: "other"` means the user removed a built-in app from its group.
+
+A change back to the default leaves no entry: a Style set back, a built-in app put back in its default group, or an app Tiny Wispr doesn't know moved to Other. Keeping differences rather than a copy means an update that adds an app to a built-in group reaches users who never touched it, while a placement the user made keeps winning. **Restore default groups** (`AppGroupChanges::restore_defaults`) drops the entries for built-in groups and built-in apps and keeps the rest. It is all changed through `update_app_group`, `place_app` and `restore_default_groups`, not `update_settings`. Settings from before `apps` existed load with it empty.
+
+App icons are not stored. The app looks them up from the OS on first use and keeps them in memory per app key (`src-tauri/src/icons.rs`); the main window keeps its own copy per app id (`src/lib/icon-cache.ts`).
 
 ## Changing a stored type
 
