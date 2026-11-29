@@ -12,8 +12,8 @@ use windows_sys::Win32::System::Ole::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
 use crate::insert::{
-    Clipboard, InsertOptions, InsertionMethod, PendingRestore, Stroke, paste_with, typing_strokes,
-    wait_for,
+    Clipboard, CopyTimings, InsertOptions, InsertionMethod, PendingRestore, Stroke,
+    copy_selection_with, paste_with, typing_strokes, wait_for,
 };
 use crate::{OsError, Result};
 
@@ -21,7 +21,6 @@ use crate::{OsError, Result};
 /// them pass unreported.
 pub(crate) const SYNTHETIC_EVENT_MARKER: usize = 0x7477_6973;
 const SHORTCUT_EVENT_GAP: Duration = Duration::from_millis(15);
-const COPY_TIMEOUT: Duration = Duration::from_millis(300);
 
 static PENDING: Mutex<PendingRestore<Snapshot>> = Mutex::new(PendingRestore::new());
 
@@ -51,19 +50,12 @@ pub(crate) fn read_selection() -> Result<Option<String>> {
     wait_for_modifier_release(Duration::from_millis(
         crate::insert::MODIFIER_RELEASE_TIMEOUT_MS,
     ));
-    let clipboard = WinClipboard;
-    let before = clipboard.change_count();
-    let snapshot = clipboard.snapshot()?;
-    send_ctrl(layout_key('c'))?;
-    if !wait_for(COPY_TIMEOUT, || clipboard.change_count() != before) {
-        return Ok(None);
-    }
-    let copied = clipboard.change_count();
-    let text = clipboard.read_text()?;
-    if clipboard.change_count() == copied {
-        clipboard.restore(&snapshot)?;
-    }
-    Ok(text.filter(|text| !text.is_empty()))
+    copy_selection_with(
+        &Arc::new(WinClipboard),
+        &PENDING,
+        CopyTimings::default(),
+        || send_ctrl(layout_key('c')),
+    )
 }
 
 pub(crate) fn refresh_keyboard_layout() -> Result<()> {
@@ -244,22 +236,6 @@ fn get_bytes(format: u32) -> Option<Vec<u8>> {
     }
 }
 
-impl WinClipboard {
-    fn read_text(&self) -> Result<Option<String>> {
-        let _open = Open::new()?;
-        Ok(get_bytes(u32::from(CF_UNICODETEXT)).map(|bytes| {
-            let units: Vec<u16> = bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&pair| u16::from_le_bytes(pair))
-                .take_while(|&unit| unit != 0)
-                .collect();
-            String::from_utf16_lossy(&units)
-        }))
-    }
-}
-
 impl Clipboard for WinClipboard {
     type Snapshot = Snapshot;
 
@@ -326,5 +302,19 @@ impl Clipboard for WinClipboard {
             }
         }
         Ok(())
+    }
+
+    fn read_text(&self) -> Result<Option<String>> {
+        let _open = Open::new()?;
+        Ok(get_bytes(u32::from(CF_UNICODETEXT)).map(|bytes| {
+            let units: Vec<u16> = bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&pair| u16::from_le_bytes(pair))
+                .take_while(|&unit| unit != 0)
+                .collect();
+            String::from_utf16_lossy(&units)
+        }))
     }
 }

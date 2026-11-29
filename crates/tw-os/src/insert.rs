@@ -107,6 +107,8 @@ pub(crate) trait Clipboard: Send + Sync + 'static {
     /// Writes `text`, marked so clipboard managers skip it when `transient`.
     fn write_text(&self, text: &str, transient: bool) -> Result<()>;
     fn restore(&self, snapshot: &Self::Snapshot) -> Result<()>;
+    /// The clipboard's plain text, if it has any.
+    fn read_text(&self) -> Result<Option<String>>;
 }
 
 /// The clipboard contents to put back once the latest paste is done.
@@ -144,6 +146,17 @@ impl<S> PendingRestore<S> {
         self.generation = self.generation.wrapping_add(1);
         self.original = None;
         self.ours = None;
+    }
+
+    /// The original a paste left pending, when the clipboard still holds
+    /// that paste's transcript (`now` is the change count). The paste's own
+    /// restore then finds the clipboard changed and does nothing.
+    fn claim(&mut self, now: i64) -> Option<S> {
+        if self.ours != Some(now) {
+            return None;
+        }
+        self.ours = None;
+        self.original.take()
     }
 
     /// What to restore for the paste `generation`, given the current change
@@ -210,6 +223,112 @@ pub(crate) fn paste_with<C: Clipboard>(
     Ok(Some(thread))
 }
 
+/// How long [`copy_selection_with`] waits for the copy to land and for the
+/// app to finish writing it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CopyTimings {
+    /// Up to this long for the clipboard to change after the shortcut.
+    pub copy: Duration,
+    /// Up to this long after the change for the text to appear: some apps
+    /// clear the clipboard first and write a moment later.
+    pub settle: Duration,
+    /// A copy that lands after `copy` is still put back if it lands within
+    /// this long, unless a paste took over the clipboard first.
+    pub late: Duration,
+}
+
+impl Default for CopyTimings {
+    fn default() -> Self {
+        Self {
+            copy: Duration::from_millis(300),
+            settle: Duration::from_millis(100),
+            late: Duration::from_millis(1500),
+        }
+    }
+}
+
+/// Sends the copy shortcut through `copy`, reads the text it put on the
+/// clipboard, and puts the user's clipboard back exactly. `None` when
+/// nothing was copied in time. The copied text is rewritten marked for
+/// clipboard managers to skip before the restore. When a paste's restore
+/// is still pending, its original is what comes back.
+pub(crate) fn copy_selection_with<C: Clipboard>(
+    clipboard: &Arc<C>,
+    pending: &'static Mutex<PendingRestore<C::Snapshot>>,
+    timings: CopyTimings,
+    copy: impl FnOnce() -> Result<()>,
+) -> Result<Option<String>> {
+    let lock = move || pending.lock().unwrap_or_else(|error| error.into_inner());
+    let mut before = clipboard.change_count();
+    let snapshot = clipboard.snapshot()?;
+    // Taken before the copy, so the paste's restore can't run in between
+    // and drop it.
+    let claimed = lock().claim(before);
+    let held_a_paste = claimed.is_some();
+    let original = claimed.unwrap_or(snapshot);
+    let generation = lock().generation;
+    copy()?;
+    if !wait_for(timings.copy, || clipboard.change_count() != before) {
+        if held_a_paste {
+            clipboard.restore(&original)?;
+            before = clipboard.change_count();
+        }
+        restore_late_copy(
+            clipboard,
+            pending,
+            original,
+            before,
+            generation,
+            timings.late,
+        )?;
+        return Ok(None);
+    }
+    wait_for(timings.settle, || {
+        clipboard.read_text().is_ok_and(|text| text.is_some())
+    });
+    let text = clipboard.read_text();
+    if let Ok(Some(text)) = &text
+        && let Err(error) = clipboard.write_text(text, true)
+    {
+        tracing::debug!(%error, "could not mark the copied selection");
+    }
+    clipboard.restore(&original)?;
+    Ok(text?.filter(|text| !text.is_empty()))
+}
+
+/// Watches for a copy that arrives after the wait and puts the clipboard
+/// back if it does, so a slow app never leaves the selection on it.
+fn restore_late_copy<C: Clipboard>(
+    clipboard: &Arc<C>,
+    pending: &'static Mutex<PendingRestore<C::Snapshot>>,
+    original: C::Snapshot,
+    before: i64,
+    generation: u64,
+    late: Duration,
+) -> Result<()> {
+    let clipboard = Arc::clone(clipboard);
+    std::thread::Builder::new()
+        .name("tw-clipboard-late-copy".into())
+        .spawn(move || {
+            if !wait_for(late, || clipboard.change_count() != before) {
+                return;
+            }
+            // A paste since then owns the clipboard and its restore.
+            if pending
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .generation
+                != generation
+            {
+                return;
+            }
+            if let Err(error) = clipboard.restore(&original) {
+                tracing::warn!(%error, "could not restore the clipboard after a late copy");
+            }
+        })?;
+    Ok(())
+}
+
 /// Polls `released` until it holds or `timeout` passes. Returns whether it
 /// held.
 pub(crate) fn wait_for(timeout: Duration, released: impl Fn() -> bool) -> bool {
@@ -274,6 +393,7 @@ mod tests {
     struct FakeClipboard {
         count: AtomicI64,
         content: Mutex<(String, bool)>,
+        writes: Mutex<Vec<(String, bool)>>,
     }
 
     impl FakeClipboard {
@@ -285,7 +405,15 @@ mod tests {
 
         fn set(&self, text: &str, transient: bool) {
             *self.content.lock().expect("lock") = (text.to_owned(), transient);
+            self.writes
+                .lock()
+                .expect("lock")
+                .push((text.to_owned(), transient));
             self.count.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn writes(&self) -> Vec<(String, bool)> {
+            self.writes.lock().expect("lock").clone()
         }
 
         fn text(&self) -> String {
@@ -317,6 +445,141 @@ mod tests {
             self.set(snapshot, false);
             Ok(())
         }
+
+        fn read_text(&self) -> Result<Option<String>> {
+            Ok(Some(self.text()).filter(|text| !text.is_empty()))
+        }
+    }
+
+    const QUICK: CopyTimings = CopyTimings {
+        copy: Duration::from_millis(50),
+        settle: Duration::from_millis(200),
+        late: Duration::from_millis(100),
+    };
+
+    #[test]
+    fn the_copy_fallback_reads_the_selection_and_restores_the_clipboard() {
+        let clipboard = FakeClipboard::holding("copied earlier");
+        let app = Arc::clone(&clipboard);
+        let text = copy_selection_with(&clipboard, pending(), QUICK, || {
+            app.set("the selection", false);
+            Ok(())
+        })
+        .expect("copy");
+        assert_eq!(text.as_deref(), Some("the selection"));
+        assert_eq!(clipboard.text(), "copied earlier");
+        assert!(!clipboard.transient());
+        let writes = clipboard.writes();
+        assert_eq!(
+            writes[writes.len() - 2],
+            ("the selection".to_owned(), true),
+            "marked for clipboard managers before the restore"
+        );
+    }
+
+    #[test]
+    fn nothing_copied_leaves_the_clipboard_alone() {
+        let clipboard = FakeClipboard::holding("copied earlier");
+        let text = copy_selection_with(&clipboard, pending(), QUICK, || Ok(())).expect("copy");
+        assert_eq!(text, None);
+        std::thread::sleep(QUICK.late * 2);
+        assert_eq!(clipboard.writes().len(), 1, "never written");
+    }
+
+    #[test]
+    fn an_app_that_writes_after_clearing_is_read_once_it_has_written() {
+        let clipboard = FakeClipboard::holding("copied earlier");
+        let app = Arc::clone(&clipboard);
+        let text = copy_selection_with(&clipboard, pending(), QUICK, || {
+            app.set("", false);
+            let app = Arc::clone(&app);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(30));
+                app.set("slow selection", false);
+            });
+            Ok(())
+        })
+        .expect("copy");
+        assert_eq!(text.as_deref(), Some("slow selection"));
+        assert_eq!(clipboard.text(), "copied earlier");
+    }
+
+    #[test]
+    fn a_copy_that_lands_late_is_still_put_back() {
+        let clipboard = FakeClipboard::holding("copied earlier");
+        let app = Arc::clone(&clipboard);
+        let text = copy_selection_with(&clipboard, pending(), QUICK, || {
+            let app = Arc::clone(&app);
+            std::thread::spawn(move || {
+                std::thread::sleep(QUICK.copy + Duration::from_millis(20));
+                app.set("late selection", false);
+            });
+            Ok(())
+        })
+        .expect("copy");
+        assert_eq!(text, None);
+        assert!(wait_for(Duration::from_secs(2), || clipboard.text()
+            == "copied earlier"
+            && clipboard.writes().len() == 3));
+    }
+
+    #[test]
+    fn a_late_copy_never_undoes_a_paste_that_came_after() {
+        let clipboard = FakeClipboard::holding("copied earlier");
+        let state = pending();
+        let text = copy_selection_with(&clipboard, state, QUICK, || Ok(())).expect("copy");
+        assert_eq!(text, None);
+        let thread = paste_with(&clipboard, state, "result", true, QUICK.late * 3, || Ok(()))
+            .expect("paste");
+        std::thread::sleep(QUICK.late * 2);
+        assert_eq!(clipboard.text(), "result", "still there for the paste");
+        join(thread);
+        assert_eq!(clipboard.text(), "copied earlier");
+    }
+
+    #[test]
+    fn the_copy_fallback_restores_what_a_pending_paste_would_have() {
+        let clipboard = FakeClipboard::holding("original");
+        let state = pending();
+        let paste = paste_with(
+            &clipboard,
+            state,
+            "earlier dictation",
+            true,
+            Duration::from_millis(200),
+            || Ok(()),
+        )
+        .expect("paste");
+        let app = Arc::clone(&clipboard);
+        let text = copy_selection_with(&clipboard, state, QUICK, || {
+            app.set("the selection", false);
+            Ok(())
+        })
+        .expect("copy");
+        assert_eq!(text.as_deref(), Some("the selection"));
+        assert_eq!(clipboard.text(), "original");
+        join(paste);
+        assert_eq!(clipboard.text(), "original");
+    }
+
+    #[test]
+    fn a_pending_paste_is_restored_even_when_nothing_is_copied() {
+        let clipboard = FakeClipboard::holding("original");
+        let state = pending();
+        let paste = paste_with(
+            &clipboard,
+            state,
+            "earlier dictation",
+            true,
+            Duration::from_millis(200),
+            || Ok(()),
+        )
+        .expect("paste");
+        let text = copy_selection_with(&clipboard, state, QUICK, || Ok(())).expect("copy");
+        assert_eq!(text, None);
+        assert_eq!(clipboard.text(), "original");
+        join(paste);
+        assert_eq!(clipboard.text(), "original");
     }
 
     fn pending() -> &'static Mutex<PendingRestore<String>> {
