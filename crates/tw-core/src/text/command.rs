@@ -5,9 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::WritingStyle;
-use super::polish::{
-    ChatPrompt, Exchange, group_type_rule, sanitize_output, style_rule, vocabulary_list,
-};
+use super::polish::{ChatPrompt, group_type_rule, sanitize_output, style_rule, vocabulary_list};
 use crate::groups::GroupType;
 use crate::instructions::InstructionLayers;
 
@@ -115,16 +113,18 @@ pub fn build_command_prompt(req: &CommandRequest) -> ChatPrompt {
         system.push_str("\n\n");
         system.push_str(&block);
     }
-    let examples = EXAMPLES
-        .iter()
-        .map(|e| Exchange {
-            user: user_message(e.instruction, e.text),
-            assistant: e.answer.to_owned(),
-        })
-        .collect();
+    // Few-shot turns made Qwen3-4B answer with nothing; the same examples
+    // as text in the system message don't.
+    system.push_str("\n\nExamples:");
+    for e in EXAMPLES {
+        system.push_str("\n\n");
+        system.push_str(&user_message(e.instruction, e.text));
+        system.push_str("\nAnswer: ");
+        system.push_str(e.answer);
+    }
     ChatPrompt {
         system,
-        examples,
+        examples: Vec::new(),
         user: user_message(&req.instruction, &req.selection),
         max_tokens: command_max_tokens(&req.selection, req.reasoning_model),
         stop: vec![format!("</{TEXT_TAG}>"), format!("<{INSTRUCTION_TAG}>")],
@@ -180,7 +180,16 @@ mod tests {
             "<instruction>\nMake this more formal.\n</instruction>\n<text>\nhey, can't make it tmrw\n</text>"
         );
         assert!(prompt.system.starts_with(SYSTEM_INTRO));
-        assert_eq!(prompt.examples.len(), EXAMPLES.len());
+    }
+
+    #[test]
+    fn the_examples_are_text_in_the_system_message() {
+        let prompt = build_command_prompt(&request());
+        assert!(prompt.examples.is_empty());
+        let examples = &prompt.system[prompt.system.find("Examples:").unwrap()..];
+        assert!(examples.contains(
+            "<instruction>\nUm, translate this into German.\n</instruction>\n<text>\nSee you on Monday at the office.\n</text>\nAnswer: Bis Montag im Büro."
+        ));
     }
 
     #[test]
@@ -198,10 +207,11 @@ mod tests {
         assert!(system.contains("Tone: casual"), "{system}");
         assert!(system.contains("The text is an email."), "{system}");
         assert!(system.contains("Spell these words exactly like this: Shivani, Kubernetes."));
-        let block = system.split("<instructions>").nth(1).unwrap();
-        assert_eq!(
-            block.trim(),
-            "Use British spelling.\n\nSign off with Best.\n</instructions>"
+        assert!(
+            system.contains(
+                "<instructions>\nUse British spelling.\n\nSign off with Best.\n</instructions>"
+            ),
+            "{system}"
         );
     }
 
