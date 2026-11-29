@@ -4,6 +4,7 @@
 mod developer;
 mod dictionary;
 mod fillers;
+pub mod command;
 pub mod pipeline;
 pub mod polish;
 mod snippets;

@@ -160,7 +160,7 @@ const PLACEHOLDER_EXAMPLE: Example = Example {
     medium: "Book a time with me here [[1]] or call me.",
 };
 
-fn style_rule(style: WritingStyle, group_type: GroupType) -> String {
+pub(super) fn style_rule(style: WritingStyle, group_type: GroupType) -> String {
     let rule = match style {
         WritingStyle::Formal => "Tone: formal, with full sentences, capitals and punctuation.",
         WritingStyle::Casual => "Tone: casual, with light punctuation.",
@@ -190,7 +190,7 @@ fn example_answer(answer: &str, req: &PolishRequest) -> String {
     }
 }
 
-fn group_type_rule(group_type: GroupType) -> &'static str {
+pub(super) fn group_type_rule(group_type: GroupType) -> &'static str {
     match group_type {
         GroupType::Messages => "- The text is a chat message.",
         GroupType::Email => "- The text is an email.",
@@ -306,7 +306,7 @@ fn context_block(context: &CursorContext) -> Option<String> {
     (!parts.is_empty()).then(|| format!("<context>\n{}\n</context>", parts.join("\n")))
 }
 
-fn vocabulary_list(words: &[String]) -> String {
+pub(super) fn vocabulary_list(words: &[String]) -> String {
     let mut seen = HashSet::new();
     words
         .iter()
