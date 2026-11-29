@@ -5,7 +5,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::WritingStyle;
-use super::polish::{ChatPrompt, group_type_rule, sanitize_output, style_rule, vocabulary_list};
+use super::polish::{
+    ChatPrompt, group_type_rule, instructions_block, sanitize_output, style_rule, vocabulary_list,
+};
 use crate::groups::GroupType;
 use crate::instructions::InstructionLayers;
 use crate::languages::language_name;
@@ -115,20 +117,6 @@ fn user_message(instruction: &str, text: &str) -> String {
     )
 }
 
-fn instructions_block(layers: &InstructionLayers) -> Option<String> {
-    let texts: Vec<&str> = [&layers.user, &layers.group, &layers.app]
-        .into_iter()
-        .map(|t| t.trim())
-        .filter(|t| !t.is_empty())
-        .collect();
-    (!texts.is_empty()).then(|| {
-        format!(
-            "{INSTRUCTIONS_INTRO}\n<instructions>\n{}\n</instructions>",
-            texts.join("\n\n")
-        )
-    })
-}
-
 /// Builds the Command Mode prompt for `req`. The Style is the tone to write
 /// in unless the instruction asks for another one.
 pub fn build_command_prompt(req: &CommandRequest) -> ChatPrompt {
@@ -160,7 +148,7 @@ pub fn build_command_prompt(req: &CommandRequest) -> ChatPrompt {
         system.push_str(".\n");
     }
     system.push_str(rules);
-    if let Some(block) = instructions_block(&req.instructions) {
+    if let Some(block) = instructions_block(INSTRUCTIONS_INTRO, &req.instructions) {
         system.push_str("\n\n");
         system.push_str(&block);
     }
