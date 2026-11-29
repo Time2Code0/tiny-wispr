@@ -69,6 +69,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         groups::place_app,
         groups::restore_default_groups,
         groups::list_recent_apps,
+        groups::list_open_apps,
+        groups::read_app_file,
         groups::app_icon,
         app::complete_onboarding,
         app::open_main_window,

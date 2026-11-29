@@ -73,8 +73,8 @@ export interface AppRef {
   name: string;
 }
 
-/** An app from history that can be added to a group, and the group it's in
- * now. */
+/** An app that can be added to a group (from history, the open apps or an
+ * app file), and the group it's in now. */
 export interface RecentApp extends AppRef {
   groupId: string;
 }
@@ -663,6 +663,8 @@ export interface Commands {
   list_models: { args: undefined; result: ModelInfo[] };
   /** Oldest first, as recorded. */
   list_network_log: { args: undefined; result: NetworkRequest[] };
+  /** Apps open now, by name; null where the OS can't list them (Wayland). */
+  list_open_apps: { args: undefined; result: RecentApp[] | null };
   /** Apps dictated into, most recent first, each once. */
   list_recent_apps: { args: undefined; result: RecentApp[] };
   list_snippets: { args: undefined; result: Snippet[] };
@@ -674,6 +676,8 @@ export interface Commands {
   paste_last_transcript: { args: undefined; result: null };
   /** Moves `app` to `groupId`, out of any other group; Other removes it. */
   place_app: { args: { app: AppRef; groupId: string }; result: AppGroup[] };
+  /** The app in a chosen `.app`, `.exe`, `.desktop` or executable file. */
+  read_app_file: { args: { path: string }; result: RecentApp };
   request_permission: { args: { kind: PermissionKind }; result: null };
   reset_shortcuts: { args: undefined; result: Settings };
   /** Brings back deleted built-in groups and drops changes to built-in

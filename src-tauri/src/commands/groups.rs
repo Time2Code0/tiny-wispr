@@ -102,6 +102,38 @@ pub fn list_recent_apps(state: State<'_, AppState>) -> Vec<RecentApp> {
     groups::with_groups(apps, &state.data.settings.get().app_groups)
 }
 
+/// The apps that are open now, by name, with the group each is in now.
+/// `None` where the OS can't list them (Wayland), so the option is hidden.
+#[tauri::command]
+pub fn list_open_apps(state: State<'_, AppState>) -> CommandResult<Option<Vec<RecentApp>>> {
+    let apps = match tw_os::apps::running() {
+        Ok(apps) => apps,
+        Err(tw_os::OsError::Unsupported) => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
+    Ok(Some(groups::with_groups(
+        apps,
+        &state.data.settings.get().app_groups,
+    )))
+}
+
+/// The app in a chosen app file (`.app`, `.exe`, `.desktop` or an
+/// executable), with the group it is in now.
+#[tauri::command]
+pub fn read_app_file(state: State<'_, AppState>, path: String) -> CommandResult<RecentApp> {
+    let app = tw_os::apps::from_file(std::path::Path::new(&path))?;
+    let group = groups::group_for_app(
+        Some(&app.id),
+        &app.name,
+        &state.data.settings.get().app_groups,
+    );
+    Ok(RecentApp {
+        id: app.id,
+        name: app.name,
+        group_id: group.id,
+    })
+}
+
 /// An app's icon as a `data:` URL, or `null` when it has none.
 #[tauri::command]
 pub async fn app_icon(app_id: String) -> Option<Arc<str>> {
