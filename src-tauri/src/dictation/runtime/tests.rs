@@ -1200,6 +1200,23 @@ fn project_file_names_reach_the_model_as_names_to_keep() {
 }
 
 #[test]
+fn project_file_names_keep_the_whisper_prompt_short() {
+    let (mut h, whisper) = developer_harness(" Fix it.", None);
+    let long: Vec<String> = (0..20)
+        .map(|i| format!("src/Module{i:02}_{}.ts", "x".repeat(40)))
+        .collect();
+    *lock(&h.desktop.project) = Some(long);
+    h.dictate();
+    let prompt = lock(&whisper.prompts)[0].clone().unwrap_or_default();
+    assert!(prompt.contains("Module00"), "{prompt}");
+    assert!(
+        prompt.len() <= tw_core::text::WHISPER_PROMPT_BYTES,
+        "{}",
+        prompt.len()
+    );
+}
+
+#[test]
 fn apps_outside_developer_groups_get_no_project_names() {
     let (mut h, whisper) = developer_harness(" Fix ipc types dot ts.", None);
     *lock(&h.desktop.frontmost) = Some(AppInfo {

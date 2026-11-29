@@ -12,7 +12,7 @@ use tw_core::settings::Languages;
 use tw_core::text::count_words;
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::polish::PolishRequest;
-use tw_core::text::{AppInfo, CleanupLevel, project_vocabulary};
+use tw_core::text::{AppInfo, CleanupLevel, WHISPER_PROMPT_BYTES, project_vocabulary};
 use tw_core::{CursorContext, Settings};
 use tw_stt::{SttError, TranscribeOptions};
 
@@ -50,8 +50,15 @@ pub fn process(
     let files = project_files(deps, &settings, app.as_ref(), &group);
     let files: &[String] = files.as_deref().unwrap_or_default();
     let mut vocabulary: Vec<String> = dictionary.iter().map(|e| e.word.clone()).collect();
-    vocabulary.extend(project_vocabulary(files, PROJECT_VOCABULARY));
-    let options = transcribe_options(&settings, &vocabulary);
+    let mut whisper = vocabulary.clone();
+    for name in project_vocabulary(files, PROJECT_VOCABULARY) {
+        whisper.push(name.clone());
+        if tw_stt::vocabulary_prompt(&whisper).is_some_and(|p| p.len() > WHISPER_PROMPT_BYTES) {
+            whisper.pop();
+        }
+        vocabulary.push(name);
+    }
+    let options = transcribe_options(&settings, &whisper);
     let audio = tw_audio::vad::trim_silence(samples);
     let transcript = match engine.transcribe(audio, &options, cancel) {
         Ok(transcript) => transcript,
