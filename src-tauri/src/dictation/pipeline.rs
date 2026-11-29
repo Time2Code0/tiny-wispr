@@ -8,6 +8,7 @@ use tw_core::Settings;
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
 use tw_core::groups;
 use tw_core::settings::Languages;
+use tw_core::text::count_words;
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::polish::PolishRequest;
 use tw_stt::{SttError, TranscribeOptions};
@@ -15,11 +16,14 @@ use tw_stt::{SttError, TranscribeOptions};
 use super::{Deps, Polisher};
 
 /// `None` when cancelled: the machine has moved on and wants no answer.
+/// `polish_started` gets the number of words sent to the language model;
+/// once `skip_polish` is set, no answer from it is used.
 pub fn process(
     deps: &Deps,
     samples: &[f32],
     cancel: &AtomicBool,
-    polish_started: &dyn Fn(),
+    polish_started: &dyn Fn(u32),
+    skip_polish: &AtomicBool,
 ) -> Option<Outcome> {
     if !samples.is_empty() && samples.iter().all(|&s| s == 0.0) && deps.desktop.microphone_denied()
     {
@@ -76,6 +80,7 @@ pub fn process(
         &raw,
         vocabulary,
         polish_started,
+        skip_polish,
     );
     if cancel.load(Ordering::Relaxed) {
         return None;
@@ -98,15 +103,17 @@ pub fn transcribe_options(settings: &Settings, vocabulary: &[String]) -> Transcr
 
 /// Whisper's cleaned text to the text to insert: everything before Polish,
 /// then Polish part by part when a language model is selected, then the
-/// steps after it. A part the model fails on gets the Style rules instead.
-/// Returns the text and the number of fixes made.
+/// steps after it. A part the model fails on, or doesn't answer before
+/// `skip` is set, gets the Style rules instead. Returns the text and the
+/// number of fixes made.
 pub fn format(
     polisher: &dyn Polisher,
     settings: &Settings,
     ctx: &PipelineContext,
     raw: &str,
     vocabulary: Vec<String>,
-    polish_started: &dyn Fn(),
+    polish_started: &dyn Fn(u32),
+    skip: &AtomicBool,
 ) -> (String, u32) {
     let prepared = pipeline::prepare(raw, ctx);
     let base = PolishRequest {
@@ -120,8 +127,15 @@ pub fn format(
     };
     let requests = prepared.requests(&base);
     let answers: Vec<Option<String>> = if !requests.is_empty() && polisher.active(settings) {
-        polish_started();
-        requests.iter().map(|r| polisher.polish(r)).collect()
+        polish_started(requests.iter().map(|r| count_words(&r.text)).sum());
+        let skipped = || skip.load(Ordering::SeqCst);
+        requests
+            .iter()
+            .map(|r| {
+                let answer = (!skipped()).then(|| polisher.polish(r)).flatten();
+                answer.filter(|_| !skipped())
+            })
+            .collect()
     } else {
         Vec::new()
     };

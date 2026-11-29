@@ -116,6 +116,7 @@ export function noticeTone(kind: NoticeKind): NoticeTone {
     case "pasteFailed":
     case "noModel":
     case "timeLimitWarning":
+    case "polishTimedOut":
       return "warning";
     default:
       return "neutral";

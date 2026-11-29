@@ -67,6 +67,7 @@ enum Pending {
 
 struct Running {
     cancel: Arc<AtomicBool>,
+    skip_polish: Arc<AtomicBool>,
     audio: Arc<[f32]>,
 }
 
@@ -252,6 +253,12 @@ impl Runtime {
                     *pending = Pending::Keep;
                 }
             }
+            Effect::SkipPolish { job } => {
+                if let Some(running) = self.running.get(&job) {
+                    running.skip_polish.store(true, Ordering::SeqCst);
+                    self.deps.polisher.cancel();
+                }
+            }
             Effect::ProcessKeptAudio { kept, job } => {
                 if let Some(audio) = self.kept.remove(&kept) {
                     self.spawn_pipeline(job, audio);
@@ -302,10 +309,12 @@ impl Runtime {
 
     fn spawn_pipeline(&mut self, job: JobId, audio: Arc<[f32]>) {
         let cancel = Arc::new(AtomicBool::new(false));
+        let skip_polish = Arc::new(AtomicBool::new(false));
         self.running.insert(
             job,
             Running {
                 cancel: Arc::clone(&cancel),
+                skip_polish: Arc::clone(&skip_polish),
                 audio: Arc::clone(&audio),
             },
         );
@@ -315,10 +324,11 @@ impl Runtime {
             .name("tw-pipeline".into())
             .spawn(move || {
                 let polish_tx = tx.clone();
-                let polish_started = move || {
-                    let _ = polish_tx.send(Msg::Event(Event::PolishStarted { job }));
+                let polish_started = move |words| {
+                    let _ = polish_tx.send(Msg::Event(Event::PolishStarted { job, words }));
                 };
-                let outcome = pipeline::process(&deps, &audio, &cancel, &polish_started);
+                let outcome =
+                    pipeline::process(&deps, &audio, &cancel, &polish_started, &skip_polish);
                 let _ = tx.send(Msg::Processed { job, outcome });
             });
         if let Err(err) = spawned {

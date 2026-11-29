@@ -114,8 +114,10 @@ export function App() {
 
   useHitRegions(menuOpen);
 
+  // Esc while polishing skips Polish, as the global cancel shortcut does.
+  const escapable = listening || state.stage === "polishing";
   useEffect(() => {
-    if (!listening) {
+    if (!escapable) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -125,7 +127,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [listening]);
+  }, [escapable]);
 
   useEffect(() => {
     if (view !== "idle" && view !== "hover") {

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant as StdInstant};
 
 use tw_core::dictation::machine::{Event, Instant, Problem, Sound};
@@ -176,6 +176,51 @@ impl Polisher for FakePolisher {
     fn polish(&self, request: &PolishRequest) -> Option<String> {
         lock(&self.requests).push(request.clone());
         (self.answer)(request)
+    }
+}
+
+/// A language model that only answers once told to stop, and then with
+/// `late`: like one whose answer arrives just as Polish is skipped.
+struct SlowPolisher {
+    requests: Mutex<Vec<PolishRequest>>,
+    cancelled: Mutex<bool>,
+    wake: Condvar,
+    late: Option<String>,
+}
+
+impl SlowPolisher {
+    fn new(late: Option<&str>) -> Arc<Self> {
+        Arc::new(Self {
+            requests: Mutex::new(Vec::new()),
+            cancelled: Mutex::new(false),
+            wake: Condvar::new(),
+            late: late.map(str::to_owned),
+        })
+    }
+
+    fn requests(&self) -> usize {
+        lock(&self.requests).len()
+    }
+}
+
+impl Polisher for SlowPolisher {
+    fn active(&self, _settings: &Settings) -> bool {
+        true
+    }
+
+    fn polish(&self, request: &PolishRequest) -> Option<String> {
+        lock(&self.requests).push(request.clone());
+        let cancelled = lock(&self.cancelled);
+        let _cancelled = self
+            .wake
+            .wait_timeout_while(cancelled, WAIT, |cancelled| !*cancelled)
+            .unwrap();
+        self.late.clone()
+    }
+
+    fn cancel(&self) {
+        *lock(&self.cancelled) = true;
+        self.wake.notify_all();
     }
 }
 
@@ -574,6 +619,50 @@ fn long_dictations_are_polished_part_by_part() {
     assert!(parts[0].starts_with("THE GARDEN PROJECT"), "{:?}", parts[0]);
     assert!(parts[1].starts_with("the garden project"), "{:?}", parts[1]);
     assert_eq!(*lock(&calls), requests.len());
+}
+
+fn polishing(h: &mut Harness) {
+    h.hold_and_release();
+    h.pump_until("polishing", |h| {
+        h.view().stage == Some(tw_core::dictation::ProcessingStage::Polishing)
+    });
+}
+
+#[test]
+fn polish_that_runs_out_of_time_pastes_the_text_from_before_it_with_a_notice() {
+    // 18 sentences of 14 words: 252 words, so 20 s + 15.2 s.
+    let sentence =
+        "Um, the garden project is on schedule and the benches arrive on Tuesday morning. ";
+    let text: &'static str = String::leak(format!(" {}", sentence.repeat(18)));
+    let model = SlowPolisher::new(Some("Too late."));
+    let mut h = very_casual(text, model.clone());
+    polishing(&mut h);
+    h.advance(35_199);
+    assert_eq!(h.phase(), DictationPhase::Processing);
+    assert!(h.inserted().is_empty());
+
+    h.advance(1);
+    h.pump_until("insertion", |h| !h.inserted().is_empty());
+    let pasted = h.inserted().join("");
+    assert!(
+        pasted.starts_with("the garden project is on schedule"),
+        "{pasted}"
+    );
+    assert!(!pasted.contains("Too late"), "{pasted}");
+    assert_eq!(model.requests(), 1, "no part is sent after the time limit");
+    assert_eq!(h.notice(), Some(NoticeKind::PolishTimedOut));
+}
+
+#[test]
+fn esc_while_polishing_pastes_the_text_from_before_polish_and_ignores_the_late_answer() {
+    let model = SlowPolisher::new(Some("Too late."));
+    let mut h = very_casual(" Um, so we ship it on Friday.", model.clone());
+    polishing(&mut h);
+    h.send(Event::HotkeyPressed(Cancel));
+    h.pump_until("insertion", |h| !h.inserted().is_empty());
+    assert_eq!(h.inserted(), vec!["so we ship it on Friday"]);
+    assert_eq!(h.notice(), None);
+    assert_eq!(h.data.history.get().entries().len(), 1);
 }
 
 #[test]
