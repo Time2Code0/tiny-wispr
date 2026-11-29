@@ -38,6 +38,7 @@ Everything is kept in one folder:
 | `dictionary.json` | Your dictionary |
 | `snippets.json` | Your snippets |
 | `instructions/user.md` | Your instructions for the language model, as plain Markdown |
+| `instructions/groups/`, `instructions/apps/` | Group and app instructions, one Markdown file per group or app |
 | `network-log.json` | The network activity list |
 | `models/whisper/`, `models/llm/` | Downloaded and imported models |
 

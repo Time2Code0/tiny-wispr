@@ -14,7 +14,7 @@ Debug builds use the identifier `dev.time2code.tinywispr.dev`, so they get their
 | `history.json` | `HistoryStore` | `HistoryFile` | Entries and the stats ledger, with a `version` |
 | `dictionary.json` | `Vec<DictionaryEntry>` | `JsonStore` | |
 | `snippets.json` | `Vec<Snippet>` | `JsonStore` | |
-| `instructions/user.md` | Markdown | `InstructionsFiles` | Your instructions. `InstructionsScope::file_name` also names `groups/<id>.md` and `apps/<id>.md`, with ids percent-encoded, for the group and app layers to come |
+| `instructions/user.md`, `instructions/groups/<id>.md`, `instructions/apps/<id>.md` | Markdown | `InstructionsFiles` | Your, group and app instructions (`InstructionsScope::file_name`, ids percent-encoded). App files are keyed by `groups::app_id`, the id the app's group lists it by (a built-in app's first id, otherwise `app_key`), so they follow the app to any group. Deleting a group must call `InstructionsFiles::remove` for its file. Restore default groups leaves all of them |
 | `network-log.json` | `Vec<NetworkRequest>` | `JsonStore` | Every request ever made: model downloads and update checks |
 | `models/whisper/`, `models/llm/` | | `Inventory` | Model files, `*.partial` for unfinished downloads, `*.importing` while copying |
 
