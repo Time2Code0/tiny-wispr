@@ -14,6 +14,7 @@ Debug builds use the identifier `dev.time2code.tinywispr.dev`, so they get their
 | `history.json` | `HistoryStore` | `HistoryFile` | Entries and the stats ledger, with a `version` |
 | `dictionary.json` | `Vec<DictionaryEntry>` | `JsonStore` | |
 | `snippets.json` | `Vec<Snippet>` | `JsonStore` | |
+| `instructions/user.md` | Markdown | `InstructionsFiles` | Your instructions. `InstructionsScope::file_name` also names `groups/<id>.md` and `apps/<id>.md`, with ids percent-encoded, for the group and app layers to come |
 | `network-log.json` | `Vec<NetworkRequest>` | `JsonStore` | Every request ever made: model downloads and update checks |
 | `models/whisper/`, `models/llm/` | | `Inventory` | Model files, `*.partial` for unfinished downloads, `*.importing` while copying |
 

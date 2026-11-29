@@ -39,7 +39,7 @@ Every command returns `CommandResult<T>` = `Result<T, CommandError>`. `CommandEr
 | Dictation | `start_dictation`, `stop_dictation`, `cancel_dictation`, `undo_cancel`, `paste_last_transcript`, `copy_last_transcript`, `get_dictation_state` |
 | Files | `transcribe_file`, `cancel_file_transcription`, `get_file_transcription`, `save_file_transcript` |
 | History | `list_history(cursor, query)`, `delete_history_entry`, `clear_history`, `get_stats` |
-| Text | `list_dictionary`, `upsert_dictionary_entry`, `delete_dictionary_entry`, `list_snippets`, `upsert_snippet`, `delete_snippet`, `test_polish` |
+| Text | `list_dictionary`, `upsert_dictionary_entry`, `delete_dictionary_entry`, `list_snippets`, `upsert_snippet`, `delete_snippet`, `test_polish`, `get_instructions`, `set_instructions` (one Instructions layer by `InstructionsScope`, cut at 1,000 characters, with `truncated` when the file is longer) |
 | App groups | `list_app_groups`, `update_app_group`, `place_app`, `restore_default_groups`, `list_recent_apps`, `app_icon` |
 | App | `complete_onboarding`, `open_main_window(route)`, `hide_pill_for(minutes)`, `set_pill_hit_regions(rects)`, `list_network_log` |
 | Updates | `get_update_state`, `check_for_updates`, `download_update`, `install_update` ([Updates](updates.md)) |

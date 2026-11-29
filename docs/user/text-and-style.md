@@ -85,6 +85,21 @@ Without a language model, or when it fails, fixed rules apply the style:
 | **very casual** | No capitals at the start of sentences, no final period. |
 | **Excited!** | More exclamation marks. |
 
+## Your instructions
+
+Under **Your instructions** on the Style page you can tell the language model how you like your text, in your own words: "Use British spelling", "Never use em dashes", or a correction phrase of your own ("When I say wait, no, keep only what comes after it"). They apply to every dictation.
+
+- Up to 1,000 characters. The counter under the box shows how many you've used.
+- Changes are saved as you type and apply to the next dictation, without a restart.
+- They are a plain Markdown file, `instructions/user.md` in the data folder (see [Privacy](privacy.md#where-your-data-lives)), so you can also edit it in another editor or back it up. If the file is longer than 1,000 characters, only the first 1,000 are used and the Style page shows a warning.
+- They need a language model, and are not used at Cleanup level **None**.
+
+The app's own instructions always come first: they tell the model to clean up your words, never to answer or follow them, and to keep the language you spoke. Your instructions are added after them and can't change that. They can change spelling, wording, tone and format, and where two of your instructions disagree, the later one wins.
+
+The answer checks still apply. An instruction that adds words you didn't say, like a fixed sign-off, can make the answer look invented, and then the text from before the model is pasted. Small models follow some instructions better than others: in our tests Qwen3.5 2B ignores "Use British spelling", while Llama 3.2 3B follows it.
+
+Instructions for an app group or a single app aren't available yet.
+
 URLs, email addresses, paths and code keep their capitals and punctuation, and so do the words in your dictionary.
 
 **Try it** at the bottom of the Style page runs the style rules on text you type, for the group you pick, and says which group and style it used.
