@@ -31,7 +31,7 @@ export function GroupInstructions({ group }: { group: AppGroup }) {
     <Collapsible onOpenChange={setOpen} open={open}>
       <CollapsibleTrigger
         aria-label={`Instructions for ${group.name}`}
-        className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-start text-sm outline-none hover:bg-background-muted focus-visible:ring-2 focus-visible:ring-foreground data-panel-open:*:data-[slot=indicator]:rotate-180"
+        className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-start text-sm outline-none hover:bg-background-muted focus-visible:ring-2 focus-visible:ring-foreground data-panel-open:*:data-[slot=indicator]:rotate-180"
       >
         <span className="shrink-0 font-medium text-foreground">
           Instructions
