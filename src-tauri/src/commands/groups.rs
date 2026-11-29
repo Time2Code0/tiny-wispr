@@ -122,16 +122,10 @@ pub fn list_open_apps(state: State<'_, AppState>) -> CommandResult<Option<Vec<Re
 #[tauri::command]
 pub fn read_app_file(state: State<'_, AppState>, path: String) -> CommandResult<RecentApp> {
     let app = tw_os::apps::from_file(std::path::Path::new(&path))?;
-    let group = groups::group_for_app(
-        Some(&app.id),
-        &app.name,
+    Ok(groups::with_group(
+        app,
         &state.data.settings.get().app_groups,
-    );
-    Ok(RecentApp {
-        id: app.id,
-        name: app.name,
-        group_id: group.id,
-    })
+    ))
 }
 
 /// An app's icon as a `data:` URL, or `null` when it has none.

@@ -54,12 +54,17 @@ pub struct RecentApp {
 /// `apps` with the group each one is in now.
 pub fn with_groups(apps: Vec<AppRef>, changes: &AppGroupChanges) -> Vec<RecentApp> {
     apps.into_iter()
-        .map(|app| RecentApp {
-            group_id: group_for_app(Some(&app.id), &app.name, changes).id,
-            id: app.id,
-            name: app.name,
-        })
+        .map(|app| with_group(app, changes))
         .collect()
+}
+
+/// `app` with the group it is in now.
+pub fn with_group(app: AppRef, changes: &AppGroupChanges) -> RecentApp {
+    RecentApp {
+        group_id: group_for_app(Some(&app.id), &app.name, changes).id,
+        id: app.id,
+        name: app.name,
+    }
 }
 
 /// The apps with App instructions, by the ids their files are kept under,
