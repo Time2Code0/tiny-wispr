@@ -460,6 +460,21 @@ fn command_cases() -> Vec<CommandCase> {
             ratio: Some((0.7, 1.8)),
             ..CommandCase::default()
         },
+        CommandCase {
+            name: "command: draft a reply",
+            instruction: "Reply saying I can do Thursday at three.",
+            must: &["Thursday"],
+            must_not: &["can you do", "reply"],
+            ..CommandCase::default()
+        },
+        CommandCase {
+            name: "command: draft a note",
+            instruction: "Write a short note asking Shivani to send the slides by Friday.",
+            must: &["Shivani", "slides", "Friday"],
+            must_not: &["note"],
+            vocabulary: &["Shivani"],
+            ..CommandCase::default()
+        },
     ]
 }
 
