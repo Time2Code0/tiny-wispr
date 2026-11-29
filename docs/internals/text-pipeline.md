@@ -4,7 +4,7 @@ Whisper's output is raw: right words, but with fillers, no spoken punctuation tu
 
 ## The whole path
 
-`pipeline::process(deps, samples, cancel, polish_started) -> Option<Outcome>`:
+`pipeline::process(deps, samples, cancel, polish_started, skip_polish) -> Option<Outcome>`:
 
 ```text
 samples (16 kHz mono f32)
@@ -57,7 +57,13 @@ Snippet expansions reach the model as numbered placeholders, `[[1]]`, `[[2]]`, i
 - A part without one gets the Style rules on its text as it was before Polish.
 - When no part has an answer, or there was no model, the Style rules run on the whole text before Polish, so a short dictation that fails looks exactly as it would without a model.
 
-Every failure (no model, a rejected answer, a lost placeholder, a worker error) therefore pastes the text as it was just before Polish with the Style rules applied. Polish can only improve a dictation, never lose it. The time limit and `Esc` while polishing (spec #2) aren't built yet.
+Every failure (no model, a rejected answer, a lost placeholder, a worker error, the time limit, `Esc` while polishing) therefore pastes the text as it was just before Polish with the Style rules applied. Polish can only improve a dictation, never lose it.
+
+## Time limit and skipping Polish
+
+`format()` calls `polish_started(words)` with the number of words sent to the model, all parts together. The state machine turns that into a `PolishLimit` timer of `model_time_limit_ms(words)` (`tw-core/src/dictation/mod.rs`): 20 s, plus 100 ms per word beyond the first 100. Command Mode will use the same function. The limit is a machine timer, so it runs on the runtime's clock and tests advance it instead of sleeping.
+
+When the timer fires, or on `Esc` or ✕ while the stage is Polishing, the machine emits `SkipPolish`. The runtime sets the job's `skip_polish` flag and calls `Polisher::cancel`, which ends the running worker request. `format()` asks for no more parts once the flag is set and drops any answer that comes back after it, so a late answer is never pasted; every part without an answer falls back as above. After a time-out the machine shows the `polishTimedOut` notice once the text is inserted; after `Esc` there is no notice. File transcription has no time limit and passes a flag that is never set.
 
 ## The rule-based steps
 

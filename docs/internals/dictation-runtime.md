@@ -23,6 +23,8 @@ pub fn step(state: &State, event: Event, now: Instant) -> (State, Vec<Effect>)
    └─ cancel ───────┘  └── cancel ─────────┘   (cancel keeps the audio for Undo)
 ```
 
+While Processing is at the Polishing stage, cancel (`Esc` or ✕) doesn't leave the phase: it skips Polish (`SkipPolish`) and the job ends with the text from before Polish. Polish running out of time does the same and adds the `polishTimedOut` notice. See [Text pipeline](text-pipeline.md#time-limit-and-skipping-polish).
+
 `DictationPhase` as the UI sees it is `idle`, `listening`, `processing` or `notice`. Internally a *notice* is not a phase but a layer: it sits on top of any phase, is the whole picture in Idle, and shows above the pill otherwise. A new dictation replaces the current notice.
 
 Inside Listening, the session is one of three `Press` states:
@@ -44,6 +46,7 @@ Defined in `crates/tw-core/src/dictation/mod.rs`:
 | `FOREIGN_SHORTCUT_WINDOW_MS` | 1000 | Another shortcut that uses the hold's keys cancels silently within this time |
 | `SESSION_WARN_MS` | 19 min | A notice is shown |
 | `SESSION_LIMIT_MS` | 20 min | The session ends and is transcribed |
+| `model_time_limit_ms(words)` | 20 s + 10 s per 100 words beyond 100 | Polish (later Command Mode) runs out of time |
 
 ### Events
 
@@ -51,12 +54,12 @@ Inputs, in `machine.rs`:
 
 - From the key stream: `HotkeyPressed`, `HotkeyReleased`, `ForeignKey`, `HotkeysSuspended` (while the shortcut recorder is open).
 - From commands and the UI: `StartRequested` (always hands-free), `StopRequested`, `CancelRequested`, `UndoRequested`, `PasteLastRequested`, `OpenSettingsRequested`.
-- From timers: `TimerFired(SecondTap | SessionWarning | SessionLimit | NoticeDismiss)`.
-- Reports from the runtime: `CaptureStarted`, `CaptureFailed`, `CaptureLost`, `PolishStarted`, `Processed { outcome }`, `InsertFailed`.
+- From timers: `TimerFired(SecondTap | SessionWarning | SessionLimit | PolishLimit | NoticeDismiss)`.
+- Reports from the runtime: `CaptureStarted`, `CaptureFailed`, `CaptureLost`, `PolishStarted { words }`, `Processed { outcome }`, `InsertFailed`.
 
 ### Effects
 
-`StartCapture`, `FinishCapture`, `CancelCapture { keep_for_undo }`, `CancelProcessing`, `ProcessKeptAudio { kept, job }`, `DiscardKeptAudio`, `Insert`, `RecordHistory`, `PlaySound`, `StartTimer`, `CancelTimer`, `OpenSettings`, and `Emit(DictationState)` which becomes the `dictation:state` event.
+`StartCapture`, `FinishCapture`, `CancelCapture { keep_for_undo }`, `CancelProcessing`, `SkipPolish`, `ProcessKeptAudio { kept, job }`, `DiscardKeptAudio`, `Insert`, `RecordHistory`, `PlaySound`, `StartTimer`, `CancelTimer`, `OpenSettings`, and `Emit(DictationState)` which becomes the `dictation:state` event.
 
 ### Job ids
 
@@ -115,6 +118,7 @@ The loop waits on the channel with a timeout set by the earliest timer, fires du
 | `FinishCapture` | Marks the job `Pending::Process`; when the audio thread returns the `Recording`, spawns a `tw-pipeline` thread. |
 | `CancelCapture { keep_for_undo }` | Stops the audio; keeps the samples in `kept` under the job id if Undo may be asked for. |
 | `CancelProcessing` | Sets the job's `AtomicBool`, which the pipeline checks between steps, and keeps its audio. |
+| `SkipPolish` | Sets the job's `skip_polish` flag and calls `Polisher::cancel`; the pipeline then finishes with the text from before Polish. |
 | `ProcessKeptAudio` | Undo: runs the kept samples as a new job. |
 | `Insert` | Spawns a thread that calls `Desktop::insert`, which blocks until the modifier keys are up. On failure sends `InsertFailed`. |
 | `RecordHistory` | Builds a `HistoryEntry`, saves it with the fixes count, tells the UI (`history:changed`). Also remembers the text for paste-last and `copy_last_transcript`. |
