@@ -161,8 +161,8 @@ impl Skills {
     }
 
     /// The skill names last read for `project` and `extra` folders, and a
-    /// fresh read in the background when they are stale. `None` until the
-    /// first read is done.
+    /// fresh read in the background when they are stale. Until a Project's
+    /// names are read, those without it; `None` until the first read is done.
     pub fn names(&self, project: Option<&Path>, extra: &[PathBuf]) -> Option<Arc<[String]>> {
         let key: Key = (project.map(Path::to_path_buf), extra.to_vec());
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -180,7 +180,9 @@ impl Skills {
                 state.busy = false;
             });
         }
-        cached.map(|(_, names)| names)
+        cached
+            .or_else(|| state.names.get(&(None, extra.to_vec())).cloned())
+            .map(|(_, names)| names)
     }
 }
 
@@ -306,5 +308,23 @@ mod tests {
             Some(2)
         );
         assert_eq!(*reads.lock().expect("reads"), 1, "fresh names are reused");
+
+        let other = Skills::new(|project, _| project.map_or_else(Vec::new, |_| vec!["x".into()]));
+        let mut names = other.names(None, &[]);
+        for _ in 0..200 {
+            if names.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            names = other.names(None, &[]);
+        }
+        assert_eq!(
+            other
+                .names(Some(project), &[])
+                .as_deref()
+                .map(<[String]>::len),
+            Some(0),
+            "the names without the Project until the Project's are read"
+        );
     }
 }
