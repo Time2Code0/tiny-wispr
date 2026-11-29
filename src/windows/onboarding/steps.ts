@@ -177,7 +177,7 @@ export function primaryAction(
   if (step === "polish" && !llmModel) {
     return {
       label: "Skip: basic cleanup only",
-      note: "You'd miss spelling and grammar fixes, styles and Command Mode.",
+      note: "You'd miss spelling and grammar fixes and Command Mode.",
       quiet: true,
     };
   }

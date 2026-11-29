@@ -146,7 +146,7 @@ describe("primaryAction", () => {
   it("offers to skip Polish and says what basic cleanup leaves out", () => {
     expect(primaryAction("polish", { hasNext: true, llmModel: null })).toEqual({
       label: "Skip: basic cleanup only",
-      note: "You'd miss spelling and grammar fixes, styles and Command Mode.",
+      note: "You'd miss spelling and grammar fixes and Command Mode.",
       quiet: true,
     });
   });
