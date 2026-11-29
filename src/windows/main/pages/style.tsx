@@ -2,6 +2,7 @@ import type {
   AppGroup,
   AppRef,
   CleanupLevel,
+  GroupType,
   StyleExample,
   WritingStyle,
 } from "@/lib/ipc";
@@ -32,6 +33,8 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useIpcQuery } from "@/hooks/use-ipc-query";
 import {
+  createAppGroup,
+  deleteAppGroup,
   listAppGroups,
   listAppInstructions,
   listModels,
@@ -44,6 +47,14 @@ import {
 import { Page, Section } from "../page";
 import { hashFor } from "../route";
 import { GroupApps, type PlaceApp } from "../style/group-apps";
+import {
+  type ChangeGroupType,
+  type CreateGroup,
+  type DeleteGroup,
+  GroupMenu,
+  NewGroup,
+  type RenameGroup,
+} from "../style/group-editing";
 import { GroupInstructions } from "../style/group-instructions";
 import {
   GROUP_TYPES,
@@ -74,17 +85,23 @@ function GroupCard({
   group,
   groups,
   onChange,
+  onDelete,
   onInstructionsSaved,
   onPlace,
   onProjectNames,
+  onRename,
+  onType,
 }: {
   appsWithInstructions: readonly string[];
   group: AppGroup;
   groups: AppGroup[];
   onChange: (id: string, style: WritingStyle) => void;
+  onDelete: DeleteGroup;
   onInstructionsSaved: () => void;
   onPlace: PlaceApp;
   onProjectNames: (id: string, on: boolean) => void;
+  onRename: RenameGroup;
+  onType: ChangeGroupType;
 }) {
   const projectNamesId = useId();
   const changeProjectNames = useCallback(
@@ -110,22 +127,34 @@ function GroupCard({
             {GROUP_TYPES[group.groupType]}
           </Badge>
         </div>
-        <Select items={STYLE_ITEMS} onValueChange={change} value={group.style}>
-          <SelectTrigger
-            aria-label={`Style for ${group.name}`}
-            className="w-40"
-            size="sm"
+        <div className="flex shrink-0 items-center gap-1">
+          <Select
+            items={STYLE_ITEMS}
+            onValueChange={change}
+            value={group.style}
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {STYLE_ITEMS.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
+            <SelectTrigger
+              aria-label={`Style for ${group.name}`}
+              className="w-40"
+              size="sm"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {STYLE_ITEMS.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <GroupMenu
+            group={group}
+            onDelete={onDelete}
+            onRename={onRename}
+            onType={onType}
+          />
+        </div>
       </div>
       <p className="font-redaction text-base text-foreground">
         {styleSample(group.style, group.groupType)}
@@ -198,8 +227,9 @@ function RestoreGroups({ onRestore }: { onRestore: () => Promise<void> }) {
         <AlertDialogHeader>
           <AlertDialogTitle>Restore default groups?</AlertDialogTitle>
           <AlertDialogDescription>
-            The built-in groups get their styles and apps back. Apps you added
-            yourself stay where you put them.
+            Built-in groups come back with their default names and settings, and
+            every app Tiny Wispr knows goes back to its default group. Your own
+            groups stay, with any other apps you added.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -371,6 +401,27 @@ export function StylePage() {
     () => saveGroups(restoreDefaultGroups),
     [saveGroups]
   );
+  const changeType = useCallback<ChangeGroupType>(
+    (id, groupType: GroupType) =>
+      saveGroups(() => updateAppGroup(id, { groupType })),
+    [saveGroups]
+  );
+  // The dialogs show their own errors, so these throw.
+  const create = useCallback<CreateGroup>(async (name, groupType, style) => {
+    await createAppGroup(name, groupType, style);
+    setSaveError(null);
+    setSaved(Date.now());
+  }, []);
+  const rename = useCallback<RenameGroup>(async (id, name) => {
+    await updateAppGroup(id, { name });
+    setSaveError(null);
+    setSaved(Date.now());
+  }, []);
+  const remove = useCallback<DeleteGroup>(async (id) => {
+    await deleteAppGroup(id);
+    setSaveError(null);
+    setSaved(Date.now());
+  }, []);
 
   if (!settings) {
     return <Page title="Style" />;
@@ -427,6 +478,7 @@ export function StylePage() {
               {saved ? "Saved" : ""}
             </span>
             <RestoreGroups onRestore={restore} />
+            <NewGroup onCreate={create} />
           </div>
         }
         description="Each app group has its own style. Tiny Wispr uses the group of the app you're dictating into, or Other. Click an app to move it to another group."
@@ -441,9 +493,12 @@ export function StylePage() {
                 groups={groups.data ?? []}
                 key={group.id}
                 onChange={changeStyle}
+                onDelete={remove}
                 onInstructionsSaved={instructedApps.refetch}
                 onPlace={place}
                 onProjectNames={changeProjectNames}
+                onRename={rename}
+                onType={changeType}
               />
             ))}
           </ul>
