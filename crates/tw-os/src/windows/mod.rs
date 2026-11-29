@@ -1,4 +1,5 @@
 pub(crate) mod focus;
+pub(crate) mod icons;
 pub(crate) mod insert;
 pub(crate) mod keys;
 
@@ -19,13 +20,26 @@ fn wide(text: &str) -> Vec<u16> {
 
 /// Reads a string value under `HKEY_CURRENT_USER`.
 fn read_user_string(key: &str, value: &str) -> Option<String> {
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    read_string(
+        windows_sys::Win32::System::Registry::HKEY_CURRENT_USER,
+        key,
+        value,
+    )
+}
+
+/// Reads a string value under `root`; `""` is the key's default value.
+fn read_string(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    key: &str,
+    value: &str,
+) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{RRF_RT_REG_SZ, RegGetValueW};
     let mut buffer = vec![0_u16; 1024];
     let mut size = u32::try_from(buffer.len() * 2).unwrap_or(u32::MAX);
     // SAFETY: valid wide strings and an output buffer of `size` bytes.
     let status = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER,
+            root,
             wide(key).as_ptr(),
             wide(value).as_ptr(),
             RRF_RT_REG_SZ,
@@ -105,11 +119,7 @@ pub(crate) mod apps {
     use std::path::{Path, PathBuf};
 
     use tw_core::groups::AppRef;
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, TRUE};
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        QueryFullProcessImageNameW,
-    };
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, TRUE};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
         GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, WS_EX_TOOLWINDOW,
@@ -120,30 +130,10 @@ pub(crate) mod apps {
 
     /// The program file of the process that owns `window`.
     fn window_exe(window: HWND) -> Option<(u32, PathBuf)> {
-        // SAFETY: plain queries; the process handle is closed below.
-        unsafe {
-            let mut pid = 0;
-            GetWindowThreadProcessId(window, &mut pid);
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if process.is_null() {
-                return None;
-            }
-            let mut buffer = [0_u16; 1024];
-            let mut size = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
-            let ok = QueryFullProcessImageNameW(
-                process,
-                PROCESS_NAME_WIN32,
-                buffer.as_mut_ptr(),
-                &mut size,
-            );
-            CloseHandle(process);
-            if ok == 0 {
-                return None;
-            }
-            let path =
-                String::from_utf16_lossy(&buffer[..usize::try_from(size).unwrap_or_default()]);
-            Some((pid, PathBuf::from(path)))
-        }
+        let mut pid = 0;
+        // SAFETY: a plain query.
+        unsafe { GetWindowThreadProcessId(window, &mut pid) };
+        super::icons::process_exe(pid).map(|path| (pid, path))
     }
 
     /// An app by its exe name, named after the file.

@@ -9,8 +9,8 @@ pub const ICON_SIZE: u32 = 64;
 
 /// The icon of the app with this id (macOS bundle id, Windows exe name, X11
 /// `WM_CLASS`), or `None` when there is none to find. macOS reads it from
-/// the app bundle and Linux from the app's `.desktop` entry. Windows has no
-/// lookup yet, so its apps show the placeholder.
+/// the app bundle, Windows from the app's `.exe` and Linux from the app's
+/// `.desktop` entry.
 pub fn app_icon_png(id: &str) -> Option<Vec<u8>> {
     let id = id.trim();
     if id.is_empty() {
@@ -32,8 +32,34 @@ fn platform_icon(id: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(target_os = "windows")]
-fn platform_icon(_id: &str) -> Option<Vec<u8>> {
-    None
+fn platform_icon(id: &str) -> Option<Vec<u8>> {
+    crate::windows::icons::icon_png(&exe_file_name(id))
+}
+
+/// The program file a Windows app id names: the id itself when it ends in
+/// `.exe`, else the id with `.exe` added.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn exe_file_name(id: &str) -> String {
+    if id.to_lowercase().ends_with(".exe") {
+        id.to_owned()
+    } else {
+        format!("{id}.exe")
+    }
+}
+
+/// An icon's BGRA pixels as RGBA. An icon drawn without alpha (every pixel
+/// at 0) takes it from its BGRA `mask` instead, where white is transparent.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn rgba_from_bgra(mut pixels: Vec<u8>, mask: &[u8]) -> Vec<u8> {
+    let has_alpha = pixels.chunks_exact(4).any(|px| px[3] != 0);
+    for (i, px) in pixels.chunks_exact_mut(4).enumerate() {
+        px.swap(0, 2);
+        if !has_alpha {
+            let transparent = mask.get(i * 4).is_some_and(|&m| m != 0);
+            px[3] = if transparent { 0 } else { 255 };
+        }
+    }
+    pixels
 }
 
 #[cfg(target_os = "linux")]
@@ -153,6 +179,30 @@ mod tests {
         assert_eq!(desktop_icon_path("notes", &dirs), None);
         assert_eq!(desktop_icon_path("unknown", &dirs), None);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn windows_icon_pixels_become_rgba() {
+        // Two pixels, BGRA: blue half-transparent, red opaque.
+        let with_alpha = vec![255, 0, 0, 128, 0, 0, 255, 255];
+        assert_eq!(
+            rgba_from_bgra(with_alpha, &[0; 8]),
+            [0, 0, 255, 128, 255, 0, 0, 255]
+        );
+        // An icon without alpha takes it from the mask: white is transparent.
+        let no_alpha = vec![0, 255, 0, 0, 0, 255, 0, 0];
+        let mask = [255, 255, 255, 0, 0, 0, 0, 0];
+        assert_eq!(
+            rgba_from_bgra(no_alpha, &mask),
+            [0, 255, 0, 0, 0, 255, 0, 255]
+        );
+    }
+
+    #[test]
+    fn a_windows_app_id_names_its_exe() {
+        assert_eq!(exe_file_name("slack"), "slack.exe");
+        assert_eq!(exe_file_name("Code.EXE"), "Code.EXE");
+        assert_eq!(exe_file_name("WindowsTerminal.exe"), "WindowsTerminal.exe");
     }
 
     #[test]
