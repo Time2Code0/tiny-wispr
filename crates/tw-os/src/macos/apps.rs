@@ -1,7 +1,27 @@
-use objc2_app_kit::NSWorkspace;
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+use tw_core::groups::AppRef;
 
 use crate::apps::app_info;
 use crate::{AppInfo, Result};
+
+/// Apps with a Dock icon; background agents and helpers are left out.
+pub(crate) fn running() -> Result<Vec<AppRef>> {
+    let own = NSRunningApplication::currentApplication();
+    let apps = NSWorkspace::sharedWorkspace().runningApplications();
+    Ok(apps
+        .iter()
+        .filter(|app| {
+            app.activationPolicy() == NSApplicationActivationPolicy::Regular && *app != own
+        })
+        .filter_map(|app| {
+            let id = app.bundleIdentifier()?.to_string();
+            let name = app
+                .localizedName()
+                .map_or_else(|| id.clone(), |name| name.to_string());
+            Some(AppRef { id, name })
+        })
+        .collect())
+}
 
 pub(crate) fn frontmost() -> Result<Option<AppInfo>> {
     let Some(app) = NSWorkspace::sharedWorkspace().frontmostApplication() else {

@@ -5312,6 +5312,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-service-management",
+ "plist",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

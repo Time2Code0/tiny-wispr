@@ -72,6 +72,7 @@ impl From<tw_os::OsError> for CommandError {
             tw_os::OsError::NotImplemented => ErrorKind::NotImplemented,
             tw_os::OsError::PermissionMissing(_) => ErrorKind::PermissionMissing,
             tw_os::OsError::Io(_) => ErrorKind::Io,
+            tw_os::OsError::NotAnApp(_) => ErrorKind::InvalidInput,
             tw_os::OsError::Unsupported | tw_os::OsError::Platform(_) => ErrorKind::Internal,
         };
         Self::new(kind, err.to_string())

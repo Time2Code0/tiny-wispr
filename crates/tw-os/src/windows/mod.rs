@@ -102,32 +102,31 @@ pub(crate) mod permissions {
 }
 
 pub(crate) mod apps {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
-    use windows_sys::Win32::Foundation::CloseHandle;
+    use tw_core::groups::AppRef;
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, TRUE};
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         QueryFullProcessImageNameW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId,
+        EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
+        GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, WS_EX_TOOLWINDOW,
     };
 
     use crate::apps::app_info;
     use crate::{AppInfo, Result};
 
-    pub(crate) fn frontmost() -> Result<Option<AppInfo>> {
+    /// The program file of the process that owns `window`.
+    fn window_exe(window: HWND) -> Option<(u32, PathBuf)> {
         // SAFETY: plain queries; the process handle is closed below.
-        let path = unsafe {
-            let window = GetForegroundWindow();
-            if window.is_null() {
-                return Ok(None);
-            }
+        unsafe {
             let mut pid = 0;
             GetWindowThreadProcessId(window, &mut pid);
             let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if process.is_null() {
-                return Ok(None);
+                return None;
             }
             let mut buffer = [0_u16; 1024];
             let mut size = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
@@ -139,11 +138,16 @@ pub(crate) mod apps {
             );
             CloseHandle(process);
             if ok == 0 {
-                return Ok(None);
+                return None;
             }
-            String::from_utf16_lossy(&buffer[..usize::try_from(size).unwrap_or_default()])
-        };
-        let path = Path::new(&path);
+            let path =
+                String::from_utf16_lossy(&buffer[..usize::try_from(size).unwrap_or_default()]);
+            Some((pid, PathBuf::from(path)))
+        }
+    }
+
+    /// An app by its exe name, named after the file.
+    fn exe_app(path: &Path) -> AppInfo {
         let exe = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned());
@@ -151,7 +155,52 @@ pub(crate) mod apps {
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
-        Ok(Some(app_info(name, exe)))
+        app_info(name, exe)
+    }
+
+    pub(crate) fn frontmost() -> Result<Option<AppInfo>> {
+        // SAFETY: a plain query.
+        let window = unsafe { GetForegroundWindow() };
+        if window.is_null() {
+            return Ok(None);
+        }
+        Ok(window_exe(window).map(|(_, path)| exe_app(&path)))
+    }
+
+    /// The apps of the visible top-level windows with a title, the ones the
+    /// taskbar shows.
+    pub(crate) fn running() -> Result<Vec<AppRef>> {
+        unsafe extern "system" fn collect(window: HWND, windows: LPARAM) -> i32 {
+            // SAFETY: `windows` is the `Vec` passed to `EnumWindows` below,
+            // which outlives the enumeration.
+            unsafe {
+                let shown = IsWindowVisible(window) != 0
+                    && GetWindow(window, GW_OWNER).is_null()
+                    && GetWindowTextLengthW(window) > 0
+                    && GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW as isize == 0;
+                if shown {
+                    (*(windows as *mut Vec<HWND>)).push(window);
+                }
+            }
+            TRUE
+        }
+        let mut windows: Vec<HWND> = Vec::new();
+        // SAFETY: the callback only pushes to `windows`, which lives until
+        // `EnumWindows` returns.
+        unsafe { EnumWindows(Some(collect), &mut windows as *mut Vec<HWND> as LPARAM) };
+        let own = std::process::id();
+        Ok(windows
+            .into_iter()
+            .filter_map(window_exe)
+            .filter(|(pid, _)| *pid != own)
+            .filter_map(|(_, path)| {
+                let app = exe_app(&path);
+                Some(AppRef {
+                    id: app.id?,
+                    name: app.name,
+                })
+            })
+            .collect())
     }
 }
 

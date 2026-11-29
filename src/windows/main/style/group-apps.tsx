@@ -24,9 +24,19 @@ import {
   MenuItem,
   MenuPopup,
   MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
   MenuTrigger,
 } from "@/components/ui/menu";
-import { listRecentApps } from "@/lib/ipc";
+import { toastManager } from "@/components/ui/toast";
+import {
+  listOpenApps,
+  listRecentApps,
+  pickAppFile,
+  readAppFile,
+} from "@/lib/ipc";
+import { IpcError } from "@/lib/ipc/errors";
 
 import { InstructionsEditor, useInstructions } from "./instructions-editor";
 import { OTHER_GROUP_ID } from "./styles";
@@ -159,6 +169,43 @@ function AppChip({
   );
 }
 
+/** The apps of one Add app source that aren't in `group` yet, with the
+ * group each is in now; `empty` shows when the source has none. */
+function SourceApps({
+  apps,
+  empty,
+  group,
+  groups,
+  onPlace,
+}: {
+  apps: RecentApp[] | undefined;
+  empty: string;
+  group: AppGroup;
+  groups: AppGroup[];
+  onPlace: PlaceApp;
+}) {
+  const candidates = apps?.filter((app) => app.groupId !== group.id) ?? [];
+  const groupName = (id: string) => groups.find((g) => g.id === id)?.name;
+  if (apps !== undefined && candidates.length === 0) {
+    return (
+      <MenuItem disabled>
+        {apps.length === 0 ? empty : "They're all in this group"}
+      </MenuItem>
+    );
+  }
+  return candidates.map((app) => (
+    <PlaceItem app={app} groupId={group.id} key={app.id} onPlace={onPlace}>
+      <AppIcon id={app.id} />
+      <span className="truncate">{app.name}</span>
+      {app.groupId === OTHER_GROUP_ID ? null : (
+        <span className="ms-auto ps-4 text-foreground-muted text-xs">
+          {groupName(app.groupId)}
+        </span>
+      )}
+    </PlaceItem>
+  ));
+}
+
 function AddApp({
   group,
   groups,
@@ -168,16 +215,42 @@ function AddApp({
   groups: AppGroup[];
   onPlace: PlaceApp;
 }) {
-  const [recent, setRecent] = useState<RecentApp[] | null>(null);
-  const load = useCallback((open: boolean) => {
-    if (open) {
+  const [recent, setRecent] = useState<RecentApp[]>();
+  // `null` where the OS can't list open apps; the source is hidden then.
+  const [open, setOpen] = useState<RecentApp[] | null>();
+  const load = useCallback((isOpen: boolean) => {
+    if (isOpen) {
       listRecentApps()
         .then(setRecent)
         .catch(() => setRecent([]));
+      listOpenApps()
+        .then(setOpen)
+        .catch(() => setOpen([]));
     }
   }, []);
-  const candidates = recent?.filter((app) => app.groupId !== group.id) ?? [];
-  const groupName = (id: string) => groups.find((g) => g.id === id)?.name;
+  const chooseFile = useCallback(async () => {
+    try {
+      const path = await pickAppFile();
+      if (path === null) {
+        return;
+      }
+      const app = await readAppFile(path);
+      if (app.groupId === group.id) {
+        toastManager.add({
+          title: `${app.name} is already in ${group.name}`,
+          type: "info",
+        });
+        return;
+      }
+      onPlace(app, group.id);
+    } catch (error) {
+      toastManager.add({
+        description: IpcError.from(error).message,
+        title: "Couldn't add the app",
+        type: "error",
+      });
+    }
+  }, [group.id, group.name, onPlace]);
 
   return (
     <li className="flex">
@@ -195,33 +268,35 @@ function AddApp({
           <Icon aria-hidden="true" icon={PlusSignIcon} />
           Add app
         </MenuTrigger>
-        <MenuPopup align="start" className="max-h-80">
-          <MenuGroup>
-            <MenuGroupLabel>Apps you've dictated into</MenuGroupLabel>
-            {recent !== null && candidates.length === 0 ? (
-              <MenuItem disabled>
-                {recent.length === 0
-                  ? "Dictate into an app to add it here"
-                  : "They're all in this group"}
-              </MenuItem>
-            ) : null}
-            {candidates.map((app) => (
-              <PlaceItem
-                app={app}
-                groupId={group.id}
-                key={app.id}
+        <MenuPopup align="start">
+          {open === null ? null : (
+            <MenuSub>
+              <MenuSubTrigger>Open apps</MenuSubTrigger>
+              <MenuSubPopup className="max-h-80">
+                <SourceApps
+                  apps={open}
+                  empty="No other apps are open"
+                  group={group}
+                  groups={groups}
+                  onPlace={onPlace}
+                />
+              </MenuSubPopup>
+            </MenuSub>
+          )}
+          <MenuSub>
+            <MenuSubTrigger>Apps you've dictated into</MenuSubTrigger>
+            <MenuSubPopup className="max-h-80">
+              <SourceApps
+                apps={recent}
+                empty="Dictate into an app to add it here"
+                group={group}
+                groups={groups}
                 onPlace={onPlace}
-              >
-                <AppIcon id={app.id} />
-                <span className="truncate">{app.name}</span>
-                {app.groupId === OTHER_GROUP_ID ? null : (
-                  <span className="ms-auto ps-4 text-foreground-muted text-xs">
-                    {groupName(app.groupId)}
-                  </span>
-                )}
-              </PlaceItem>
-            ))}
-          </MenuGroup>
+              />
+            </MenuSubPopup>
+          </MenuSub>
+          <MenuSeparator />
+          <MenuItem onClick={chooseFile}>Choose an app file…</MenuItem>
         </MenuPopup>
       </Menu>
     </li>
@@ -229,7 +304,8 @@ function AddApp({
 }
 
 /** The apps of one group, each with a menu to edit its instructions, move
- * or remove it, and a menu to add an app from history. */
+ * or remove it, and a menu to add an app from the open apps, history or an
+ * app file. */
 export function GroupApps({
   appsWithInstructions,
   group,

@@ -41,6 +41,9 @@ pub enum OsError {
     PermissionMissing(PermissionKind),
     #[error("{0}")]
     Platform(String),
+    /// A chosen file that isn't an app or doesn't name one.
+    #[error("{0} isn't an app")]
+    NotAnApp(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

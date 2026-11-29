@@ -1,4 +1,5 @@
 import type {
+  AppRef,
   AppUsage,
   Backend,
   CommandArgs,
@@ -28,6 +29,7 @@ import type {
   PillRect,
   Platform,
   ProcessingStage,
+  RecentApp,
   RecommendationPick,
   Settings,
   SettingsPatch,
@@ -46,10 +48,13 @@ import {
 import { version } from "../../../package.json";
 import { applyPatch, defaultSettings } from "./defaults";
 import { IpcError } from "./errors";
+import { appFromFile, openApps } from "./mock-app-sources";
 import { createMockFileJobs } from "./mock-files";
 import {
   adoptLegacyStyles,
   appGroups,
+  createGroup,
+  deleteGroup,
   groupById,
   groupForApp,
   appId as instructionsAppId,
@@ -830,6 +835,11 @@ export function createMockBackend(): Backend {
       },
     ] as Snippet[],
   };
+  const withGroups = (apps: AppRef[]): RecentApp[] =>
+    apps.map((app) => ({
+      ...app,
+      groupId: groupForApp(app.id, app.name, state.settings.appGroups).id,
+    }));
   const counted: Counted[] = state.history.map((entry) => ({
     entry,
     fixes: entry.rawText === entry.finalText ? 0 : 1,
@@ -1355,6 +1365,26 @@ export function createMockBackend(): Backend {
       });
       return null;
     },
+    create_app_group: ({ groupType, name, style }) => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: createGroup(
+          state.settings.appGroups,
+          name,
+          groupType,
+          style
+        ),
+      });
+      return appGroups(next.appGroups);
+    },
+    delete_app_group: ({ id }) => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: deleteGroup(state.settings.appGroups, id),
+      });
+      instructions.remove({ id, kind: "group" });
+      return appGroups(next.appGroups);
+    },
     delete_dictionary_entry: ({ id }) => {
       state.dictionary = state.dictionary.filter((e) => e.id !== id);
       return null;
@@ -1472,11 +1502,9 @@ export function createMockBackend(): Backend {
     list_microphones: () => state.microphones,
     list_models: () => state.models,
     list_network_log: () => state.networkLog,
+    list_open_apps: () => withGroups(openApps()),
     list_recent_apps: () =>
-      recentApps(state.history.map((e) => e.app)).map((app) => ({
-        ...app,
-        groupId: groupForApp(app.id, app.name, state.settings.appGroups).id,
-      })),
+      withGroups(recentApps(state.history.map((e) => e.app))),
     list_snippets: () => state.snippets,
     open_main_window: ({ route }) => {
       if (isMainPage()) {
@@ -1500,6 +1528,7 @@ export function createMockBackend(): Backend {
       });
       return appGroups(next.appGroups);
     },
+    read_app_file: ({ path }) => withGroups([appFromFile(path)])[0],
     request_permission: ({ kind }) => {
       setTimeout(() => {
         state.permissions = { ...state.permissions, [kind]: "granted" };

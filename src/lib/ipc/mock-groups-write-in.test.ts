@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   appGroups,
+  createGroup,
+  deleteGroup,
   groupById,
   groupForApp,
   OTHER_GROUP_ID,
@@ -41,5 +43,14 @@ describe("mock write in", () => {
     expect(
       groupById(OTHER_GROUP_ID, restoreDefaults(changes)).writeIn
     ).toBeNull();
+  });
+
+  it("works for custom groups and is dropped with the group", () => {
+    const created = createGroup(NONE, "Clients", "email", "formal");
+    const id = appGroups(created).find((g) => g.name === "Clients")?.id ?? "";
+    const french = updateGroup(created, id, { writeIn: "fr" });
+    expect(groupById(id, french).writeIn).toBe("fr");
+    expect(groupById(id, restoreDefaults(french)).writeIn).toBe("fr");
+    expect(deleteGroup(french, id).writeIn).toBeUndefined();
   });
 });

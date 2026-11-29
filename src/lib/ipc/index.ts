@@ -6,6 +6,7 @@ import type {
   DictionaryEntryInput,
   EventName,
   Events,
+  GroupType,
   Hotkey,
   HotkeyAction,
   InstructionsScope,
@@ -16,9 +17,13 @@ import type {
   SettingsPatch,
   SnippetInput,
   Unsubscribe,
+  WritingStyle,
 } from "./types";
 
+import { detectPlatform } from "@/lib/hotkey";
+
 import { createMockBackend } from "./mock";
+import { MOCK_APP_FILE } from "./mock-app-sources";
 import { createTauriBackend } from "./tauri";
 
 export type * from "./types";
@@ -198,6 +203,13 @@ export const listAppInstructions = () =>
 
 // app groups
 export const listAppGroups = () => backend.invoke("list_app_groups", undefined);
+export const createAppGroup = (
+  name: string,
+  groupType: GroupType,
+  style: WritingStyle
+) => backend.invoke("create_app_group", { groupType, name, style });
+export const deleteAppGroup = (id: string) =>
+  backend.invoke("delete_app_group", { id });
 export const updateAppGroup = (id: string, update: AppGroupUpdate) =>
   backend.invoke("update_app_group", { id, update });
 export const placeApp = (app: AppRef, groupId: string) =>
@@ -207,6 +219,36 @@ export const restoreDefaultGroups = () =>
 export const listRecentApps = () =>
   backend.invoke("list_recent_apps", undefined);
 export const appIcon = (appId: string) => backend.invoke("app_icon", { appId });
+export const listOpenApps = () => backend.invoke("list_open_apps", undefined);
+export const readAppFile = (path: string) =>
+  backend.invoke("read_app_file", { path });
+/**
+ * Opens the system file picker for an app file; `null` when the person
+ * cancels. The browser mock has no picker and returns a sample app.
+ */
+export async function pickAppFile(): Promise<string | null> {
+  if (!isTauri) {
+    return MOCK_APP_FILE;
+  }
+  const platform = detectPlatform();
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  return open({
+    defaultPath: platform === "macos" ? "/Applications" : undefined,
+    directory: false,
+    // Linux apps are `.desktop` entries or executables without an extension.
+    filters:
+      platform === "linux"
+        ? []
+        : [
+            {
+              extensions: [platform === "macos" ? "app" : "exe"],
+              name: "App",
+            },
+          ],
+    multiple: false,
+    title: "Choose an app",
+  });
+}
 
 // app and windows
 export const completeOnboarding = () =>
