@@ -71,6 +71,22 @@ describe("mock app groups", () => {
     );
   });
 
+  it("turns project file names off per group and back on", () => {
+    expect(groupById("developer-tools", NONE).useProjectNames).toBe(true);
+    const off = updateGroup(NONE, "developer-tools", {
+      useProjectNames: false,
+    });
+    expect(off.groups["developer-tools"]).toEqual({ useProjectNames: false });
+    expect(groupById("developer-tools", off).useProjectNames).toBe(false);
+    const styled = updateGroup(off, "developer-tools", { style: "casual" });
+    expect(updateGroup(styled, "developer-tools", { style: "formal" })).toEqual(
+      off
+    );
+    expect(
+      updateGroup(off, "developer-tools", { useProjectNames: true })
+    ).toEqual(NONE);
+  });
+
   it("moves styles from before App groups into the matching groups", () => {
     const settings = migrateSettings(
       {
