@@ -3,8 +3,8 @@ import type { AppGroup, AppRef, RecentApp } from "@/lib/ipc";
 import { useCallback, useRef, useState } from "react";
 
 import { NoteIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
-import { cn } from "cn";
 
+import { AppIcon } from "@/components/app-icon";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,36 +26,12 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/menu";
-import { useAppIcon } from "@/hooks/use-app-icon";
 import { listRecentApps } from "@/lib/ipc";
 
 import { InstructionsEditor, useInstructions } from "./instructions-editor";
 import { OTHER_GROUP_ID } from "./styles";
 
 export type PlaceApp = (app: AppRef, groupId: string) => void;
-
-/** An app's icon, or a neutral tile while it loads and when it has none. */
-export function AppIcon({ id, className }: { className?: string; id: string }) {
-  const icon = useAppIcon(id);
-  return icon ? (
-    <img
-      alt=""
-      className={cn("size-4 shrink-0 rounded-sm", className)}
-      draggable={false}
-      height={16}
-      src={icon}
-      width={16}
-    />
-  ) : (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "size-4 shrink-0 rounded-sm border bg-background-muted",
-        className
-      )}
-    />
-  );
-}
 
 /** A menu item that puts `app` in group `groupId`. */
 function PlaceItem({

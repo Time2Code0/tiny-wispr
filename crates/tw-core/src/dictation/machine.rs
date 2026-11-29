@@ -30,6 +30,7 @@
 //! listening or processing they show above the pill. A new dictation always
 //! replaces the current notice.
 
+use crate::focus::Editable;
 use crate::hotkey::{HotkeyAction, HotkeySignal};
 use crate::text::AppInfo;
 
@@ -80,6 +81,9 @@ pub struct Transcript {
     pub text: String,
     /// The app that had focus when the dictation was processed.
     pub app: Option<AppInfo>,
+    /// Whether its focused field took text then; `No` copies instead of
+    /// pasting.
+    pub editable: Editable,
     /// Corrections the text pipeline made, counted in the stats.
     pub fixes: u32,
 }
@@ -155,6 +159,23 @@ pub enum Event {
         job: JobId,
         paste_last_shortcut: String,
     },
+    /// The text of this job reached `app`, pasted or copied. The Landed
+    /// notice shows only when `landing_notice` (the setting) is on; Copied
+    /// always shows.
+    Inserted {
+        job: JobId,
+        app: Option<AppInfo>,
+        delivery: Delivery,
+        landing_notice: bool,
+    },
+}
+
+/// How a job's text was handed over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Pasted,
+    /// Put on the clipboard and left there: no text field had focus.
+    Copied,
 }
 
 impl From<HotkeySignal> for Event {
@@ -221,11 +242,12 @@ pub enum Effect {
     DiscardKeptAudio {
         job: JobId,
     },
-    /// Insert into whatever has focus now. Report a failure with
-    /// `InsertFailed`.
+    /// Insert into whatever has focus now, or copy when `editable` is
+    /// `No`. Report back with `Inserted` or `InsertFailed`.
     Insert {
         job: JobId,
         text: String,
+        editable: Editable,
     },
     RecordHistory {
         transcript: Transcript,
@@ -517,6 +539,41 @@ impl Step {
                     }
                 }
             }
+            Event::Inserted {
+                job,
+                app,
+                delivery,
+                landing_notice,
+            } => self.inserted(job, app, delivery, landing_notice),
+        }
+    }
+
+    fn inserted(
+        &mut self,
+        job: JobId,
+        app: Option<AppInfo>,
+        delivery: Delivery,
+        landing_notice: bool,
+    ) {
+        if self.state.last_insert != Some(job) || self.state.phase != Phase::Idle {
+            return;
+        }
+        self.state.last_insert = None;
+        let (kind, text) = match delivery {
+            Delivery::Copied => (NoticeKind::Copied, "Copied to clipboard".to_owned()),
+            // A notice the pipeline left up says more than where the text went.
+            Delivery::Pasted if !landing_notice || self.state.notice.is_some() => return,
+            Delivery::Pasted => (
+                NoticeKind::Landed,
+                app.as_ref().map_or_else(
+                    || "Pasted".to_owned(),
+                    |app| format!("Pasted into {}", app.name),
+                ),
+            ),
+        };
+        self.set_notice(kind, text, None, None);
+        if let Some(shown) = &mut self.state.notice {
+            shown.notice.app = app;
         }
     }
 
@@ -934,7 +991,11 @@ impl Step {
             Some(text) => {
                 self.clear_notice();
                 let job = self.next_id();
-                self.effects.push(Effect::Insert { job, text });
+                self.effects.push(Effect::Insert {
+                    job,
+                    text,
+                    editable: Editable::Unknown,
+                });
                 self.state.last_insert = Some(job);
             }
             None => self.set_notice(
@@ -965,6 +1026,7 @@ impl Step {
                 self.effects.push(Effect::Insert {
                     job: job.id,
                     text: transcript.text.clone(),
+                    editable: transcript.editable,
                 });
                 self.state.last_transcript = Some(transcript.text.clone());
                 self.state.last_insert = Some(job.id);
@@ -1066,6 +1128,7 @@ impl Step {
                     kind,
                     label: label.to_owned(),
                 }),
+                app: None,
             },
             undo,
         });
@@ -1105,7 +1168,8 @@ impl Step {
 /// How long each notice stays up.
 pub fn notice_duration_ms(kind: NoticeKind) -> u64 {
     match kind {
-        NoticeKind::NoSpeech | NoticeKind::StillProcessing => 2_500,
+        NoticeKind::Landed => 1_500,
+        NoticeKind::NoSpeech | NoticeKind::StillProcessing | NoticeKind::Copied => 2_500,
         NoticeKind::NoMicrophone
         | NoticeKind::TimeLimitWarning
         | NoticeKind::PolishTimedOut
@@ -1192,13 +1256,18 @@ mod tests {
         }
     }
 
-    fn transcript(text: &str) -> Outcome {
-        Outcome::Transcript(Transcript {
+    fn text_of(text: &str) -> Transcript {
+        Transcript {
             raw: text.to_owned(),
             text: text.to_owned(),
             app: None,
+            editable: Editable::Unknown,
             fixes: 0,
-        })
+        }
+    }
+
+    fn transcript(text: &str) -> Outcome {
+        Outcome::Transcript(text_of(text))
     }
 
     fn plays_sound(effects: &[Effect]) -> bool {
@@ -1268,7 +1337,8 @@ mod tests {
         );
         assert!(effects.contains(&Effect::Insert {
             job: 1,
-            text: "Hello there.".to_owned()
+            text: "Hello there.".to_owned(),
+            editable: Editable::Unknown,
         }));
         assert!(effects.iter().any(|e| matches!(
             e,
@@ -1569,7 +1639,8 @@ mod tests {
         );
         assert!(effects.contains(&Effect::Insert {
             job: undo,
-            text: "Kept.".to_owned()
+            text: "Kept.".to_owned(),
+            editable: Editable::Unknown,
         }));
     }
 
@@ -1665,7 +1736,8 @@ mod tests {
             );
             assert!(effects.contains(&Effect::Insert {
                 job,
-                text: "Before polish.".to_owned()
+                text: "Before polish.".to_owned(),
+                editable: Editable::Unknown,
             }));
             assert_eq!(m.notice(), None);
         }
@@ -1783,7 +1855,8 @@ mod tests {
         );
         assert!(effects.contains(&Effect::Insert {
             job,
-            text: "Edited.".to_owned()
+            text: "Edited.".to_owned(),
+            editable: Editable::Unknown,
         }));
         assert!(effects.contains(&Effect::CancelTimer(TimerId::PolishLimit(job))));
         assert!(
@@ -2420,5 +2493,148 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn notes() -> AppInfo {
+        AppInfo {
+            name: "Notes".to_owned(),
+            id: Some("com.apple.Notes".to_owned()),
+        }
+    }
+
+    /// A dictation into a field that is `editable`, processed and handed to
+    /// insertion; returns its job.
+    fn dictated(m: &mut Machine, at: Instant, editable: Editable) -> JobId {
+        let job = m.hold(at);
+        m.release(at + 1_000, PushToTalk);
+        let effects = m.send(
+            at + 1_500,
+            Event::Processed {
+                job,
+                outcome: Outcome::Transcript(Transcript {
+                    editable,
+                    app: Some(notes()),
+                    ..text_of("Hello.")
+                }),
+            },
+        );
+        assert!(effects.contains(&Effect::Insert {
+            job,
+            text: "Hello.".to_owned(),
+            editable,
+        }));
+        job
+    }
+
+    fn inserted(job: JobId, delivery: Delivery, landing_notice: bool) -> Event {
+        Event::Inserted {
+            job,
+            app: Some(notes()),
+            delivery,
+            landing_notice,
+        }
+    }
+
+    #[test]
+    fn a_paste_shows_the_landing_notice_with_the_apps_name() {
+        let mut m = Machine::new();
+        let job = dictated(&mut m, 0, Editable::Yes);
+        let effects = m.send(1_600, inserted(job, Delivery::Pasted, true));
+        let notice = m.notice().expect("a notice");
+        assert_eq!(notice.kind, NoticeKind::Landed);
+        assert_eq!(notice.text, "Pasted into Notes");
+        assert_eq!(notice.app, Some(notes()));
+        assert_eq!(notice.action, None);
+        assert!(effects.contains(&Effect::StartTimer {
+            id: m.notice_timer(),
+            after_ms: 1_500
+        }));
+        assert_eq!(m.view(1_600).phase, DictationPhase::Notice);
+
+        m.send(3_100, Event::TimerFired(m.notice_timer()));
+        assert_eq!(m.view(3_100), DictationState::idle());
+    }
+
+    #[test]
+    fn the_landing_notice_can_be_turned_off_but_copied_always_shows() {
+        let mut m = Machine::new();
+        let job = dictated(&mut m, 0, Editable::Yes);
+        assert_eq!(m.send(1_600, inserted(job, Delivery::Pasted, false)), []);
+        assert_eq!(m.notice(), None);
+
+        let job = dictated(&mut m, 5_000, Editable::No);
+        m.send(6_600, inserted(job, Delivery::Copied, false));
+        let notice = m.notice().expect("a notice");
+        assert_eq!(notice.kind, NoticeKind::Copied);
+        assert_eq!(notice.text, "Copied to clipboard");
+        assert_eq!(notice.app, Some(notes()));
+    }
+
+    #[test]
+    fn a_paste_without_a_known_app_just_says_pasted() {
+        let mut m = Machine::new();
+        let job = dictated(&mut m, 0, Editable::Unknown);
+        m.send(
+            1_600,
+            Event::Inserted {
+                job,
+                app: None,
+                delivery: Delivery::Pasted,
+                landing_notice: true,
+            },
+        );
+        let notice = m.notice().expect("a notice");
+        assert_eq!((notice.text.as_str(), notice.app), ("Pasted", None));
+    }
+
+    #[test]
+    fn the_landing_notice_leaves_a_more_important_notice_up_but_copied_does_not() {
+        for (delivery, shown) in [
+            (Delivery::Pasted, NoticeKind::PolishTimedOut),
+            (Delivery::Copied, NoticeKind::Copied),
+        ] {
+            let mut m = Machine::new();
+            let job = m.hold(0);
+            m.release(1_000, PushToTalk);
+            m.send(1_100, Event::PolishStarted { job, words: 3 });
+            m.send(30_000, Event::TimerFired(TimerId::PolishLimit(job)));
+            m.send(
+                30_100,
+                Event::Processed {
+                    job,
+                    outcome: transcript("Hello."),
+                },
+            );
+            assert_eq!(m.notice_kind(), Some(NoticeKind::PolishTimedOut));
+            m.send(30_200, inserted(job, delivery, true));
+            assert_eq!(m.notice_kind(), Some(shown), "{delivery:?}");
+        }
+    }
+
+    #[test]
+    fn a_late_or_repeated_insertion_report_shows_nothing() {
+        let mut m = Machine::new();
+        let first = dictated(&mut m, 0, Editable::Yes);
+        let second = dictated(&mut m, 2_000, Editable::Yes);
+        assert_eq!(m.send(3_600, inserted(first, Delivery::Pasted, true)), []);
+
+        m.press(3_700, PushToTalk);
+        m.send(3_800, inserted(second, Delivery::Pasted, true));
+        assert_eq!(m.notice(), None, "a new dictation already started");
+    }
+
+    #[test]
+    fn paste_last_pastes_without_knowing_the_field_and_shows_the_notice() {
+        let mut m = Machine::new();
+        dictated(&mut m, 0, Editable::No);
+        let effects = m.press(5_000, PasteLast);
+        let Some(Effect::Insert { job, editable, .. }) =
+            effects.iter().find(|e| matches!(e, Effect::Insert { .. }))
+        else {
+            panic!("no insertion");
+        };
+        assert_eq!(*editable, Editable::Unknown);
+        m.send(5_100, inserted(*job, Delivery::Pasted, true));
+        assert_eq!(m.notice_kind(), Some(NoticeKind::Landed));
     }
 }

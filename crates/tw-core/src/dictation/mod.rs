@@ -5,6 +5,8 @@ pub mod machine;
 
 use serde::{Deserialize, Serialize};
 
+use crate::text::AppInfo;
+
 /// A press shorter than this does not paste (spec §2.1).
 pub const MIN_HOLD_MS: u64 = 500;
 /// Window for a second tap (double-tap → hands-free). Pressing again this soon
@@ -69,6 +71,10 @@ pub enum NoticeKind {
     CommandTimedOut,
     /// The Command Mode shortcut was pressed without a language model.
     CommandNeedsModel,
+    /// The Landing notice: the text was pasted into `Notice::app`.
+    Landed,
+    /// No text field had focus, so the text was left on the clipboard.
+    Copied,
     Error,
 }
 
@@ -97,6 +103,8 @@ pub struct Notice {
     pub kind: NoticeKind,
     pub text: String,
     pub action: Option<NoticeAction>,
+    /// The app the text went to, for `Landed` and `Copied`.
+    pub app: Option<AppInfo>,
 }
 
 /// Payload of `dictation:state` and result of `get_dictation_state`.

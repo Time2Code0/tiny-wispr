@@ -12,11 +12,11 @@ use tw_core::dictation::machine::{
     Effect, Event, Instant, JobId, Outcome, Problem, State, TimerId, Transcript, step,
 };
 use tw_core::hotkey::{self, Hotkey, HotkeyAction, KeyTransition, Matcher, Platform};
-use tw_core::{DictationState, HistoryEntry};
+use tw_core::{DictationState, Editable, HistoryEntry};
 use tw_os::keys::KeyEvent;
 
 use super::audio::{AudioThread, MicTestStart};
-use super::{AudioSource, Desktop, Polisher, Sink, Transcribers, command, pipeline};
+use super::{AudioSource, Desktop, Polisher, Sink, Transcribers, command, insertion, pipeline};
 use crate::events::HotkeyCapture;
 use crate::listener::Keys;
 use crate::state::{Data, lock};
@@ -305,9 +305,13 @@ impl Runtime {
                     self.pending.remove(&job);
                 }
             }
-            Effect::Insert { job, text } => {
+            Effect::Insert {
+                job,
+                text,
+                editable,
+            } => {
                 *lock(&self.shared.last_text) = Some(text.clone());
-                self.spawn_insert(job, text);
+                self.spawn_insert(job, text, editable);
             }
             Effect::RecordHistory {
                 transcript,
@@ -379,21 +383,33 @@ impl Runtime {
         }
     }
 
-    fn spawn_insert(&self, job: JobId, text: String) {
+    fn spawn_insert(&self, job: JobId, text: String, editable: Editable) {
         let desktop = Arc::clone(&self.deps.desktop);
         let settings = self.deps.data.settings.get();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let app = desktop.frontmost_app();
-            let terminal = tw_core::groups::is_terminal(app.and_then(|a| a.id).as_deref());
-            if let Err(err) = desktop.insert(&text, &settings, terminal) {
-                tracing::warn!(%err, "insertion failed");
-                let shortcut = settings.shortcuts.paste_last.display(Platform::current());
-                let _ = tx.send(Msg::Event(Event::InsertFailed {
-                    job,
-                    paste_last_shortcut: shortcut,
-                }));
-            }
+            let terminal = tw_core::groups::is_terminal(app.as_ref().and_then(|a| a.id.as_deref()));
+            let event =
+                match insertion::deliver(desktop.as_ref(), &text, editable, &settings, terminal) {
+                    Ok(delivery) => Event::Inserted {
+                        job,
+                        app,
+                        delivery,
+                        landing_notice: settings.landing_notice,
+                    },
+                    Err(err) => {
+                        tracing::warn!(%err, "insertion failed");
+                        Event::InsertFailed {
+                            job,
+                            paste_last_shortcut: settings
+                                .shortcuts
+                                .paste_last
+                                .display(Platform::current()),
+                        }
+                    }
+                };
+            let _ = tx.send(Msg::Event(event));
         });
     }
 

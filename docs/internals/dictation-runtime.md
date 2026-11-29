@@ -62,7 +62,7 @@ Inputs, in `machine.rs`:
 - From commands and the UI: `StartRequested` (always hands-free), `StopRequested`, `CancelRequested`, `UndoRequested`, `PasteLastRequested`, `OpenSettingsRequested`.
 - From the runtime before a Command Mode press: `LanguageModelChecked { available }`.
 - From timers: `TimerFired(SecondTap | SessionWarning | SessionLimit | PolishLimit | NoticeDismiss)`.
-- Reports from the runtime: `CaptureStarted`, `CaptureFailed`, `CaptureLost`, `PolishStarted { words }`, `CommandStarted { words }`, `Processed { outcome }`, `InsertFailed`.
+- Reports from the runtime: `CaptureStarted`, `CaptureFailed`, `CaptureLost`, `PolishStarted { words }`, `CommandStarted { words }`, `Processed { outcome }`, `InsertFailed`, `Inserted { app, delivery, landing_notice }`.
 
 ### Effects
 
@@ -129,7 +129,7 @@ The loop waits on the channel with a timeout set by the earliest timer, fires du
 | `CancelProcessing` | Sets the job's `AtomicBool`, which the pipeline checks between steps, and keeps its audio. |
 | `SkipPolish` | Sets the job's `skip_polish` flag and calls `Polisher::cancel`; the pipeline then finishes with the text from before Polish. |
 | `ProcessKeptAudio` | Undo: runs the kept samples as a new job. |
-| `Insert` | Remembers the text for paste-last and `copy_last_transcript`, then spawns a thread that calls `Desktop::insert`, which blocks until the modifier keys are up. On failure sends `InsertFailed`. |
+| `Insert { editable }` | Remembers the text for paste-last and `copy_last_transcript`, then spawns a thread that calls `insertion::deliver`: when `editable` is `No` it calls `Desktop::copy` (the text stays on the clipboard), otherwise `Desktop::insert`, which blocks until the modifier keys are up. On success sends `Inserted` with the frontmost app and the `landing_notice` setting; the machine shows the Landing notice (`Landed`, 1.5 s, not over another notice, not when the setting is off) or `Copied` (always). On failure sends `InsertFailed`. `editable` comes from the focused field read during processing (`Transcript.editable`); paste-last sends `Unknown`. |
 | `RecordHistory` | Builds a `HistoryEntry`, saves it with the fixes count, tells the UI (`history:changed`). |
 | `PlaySound` | Skipped when the `sounds` setting is off. |
 | `Emit` | Stores the view for `get_dictation_state`, calls `Sink::state`. |
@@ -147,7 +147,7 @@ The loop waits on the channel with a timeout set by the earliest timer, fires du
 | Trait | Real implementation | What it hides |
 | --- | --- | --- |
 | `AudioSource` | `MicSource` (`desktop.rs`, wraps `tw_audio::Recorder`) | The microphone |
-| `Desktop` | `SystemDesktop` | Frontmost app, focused field (read after transcription, passed to Polish, never stored), insertion, sounds, microphone-denied check |
+| `Desktop` | `SystemDesktop` | Frontmost app, focused field (read after transcription, passed to Polish, never stored), insertion, copy, sounds, microphone-denied check |
 | `Transcribers` | `WhisperModels` (`engine.rs`) | Loading and caching the Whisper model |
 | `Polisher` | `LlmPolish` (`polish.rs`) | The worker process: `polish`, `command`, `cancel` |
 | `Sink` | `AppSink` (`sink.rs`) | Events to windows |

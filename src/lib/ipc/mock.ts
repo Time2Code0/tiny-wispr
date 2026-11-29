@@ -84,6 +84,8 @@ const PERMISSION_GRANT_MS = 1000;
 const DOWNLOAD_TICK_MS = 200;
 const DOWNLOAD_TICKS = 25;
 const NOTICE_MS = 5000;
+const LANDED_MS = 1500;
+const COPIED_MS = 2500;
 const TRANSCRIBE_MS = 900;
 const POLISH_MS = 700;
 const MAX_PHRASE_CHARS = 60;
@@ -924,6 +926,23 @@ export function createMockBackend(): Backend {
   }
 
   function makeNotice(kind: NoticeKind): Notice {
+    const app = state.history[0]?.app ?? { ...SAMPLE_APPS[0] };
+    switch (kind) {
+      case "landed":
+        return {
+          action: null,
+          app,
+          kind,
+          text: `Pasted into ${app.name}`,
+        };
+      case "copied":
+        return { action: null, app, kind, text: "Copied to clipboard" };
+      default:
+        return { app: null, ...plainNotice(kind) };
+    }
+  }
+
+  function plainNotice(kind: NoticeKind): Omit<Notice, "app"> {
     const pasteLast = formatHotkey(
       state.settings.shortcuts.pasteLast,
       platform
@@ -999,7 +1018,13 @@ export function createMockBackend(): Backend {
     clearPhaseTimers();
     stopLevels();
     setDictation({ notice, phase: "notice" });
-    timers.notice = setTimeout(() => setDictation({}), NOTICE_MS);
+    let shownFor = NOTICE_MS;
+    if (kind === "landed") {
+      shownFor = LANDED_MS;
+    } else if (kind === "copied") {
+      shownFor = COPIED_MS;
+    }
+    timers.notice = setTimeout(() => setDictation({}), shownFor);
   }
 
   function startListening(mode: DictationMode, elapsedMs = 0) {
@@ -1059,6 +1084,9 @@ export function createMockBackend(): Backend {
       };
       addHistory(entry, text === raw ? 0 : 1);
       setDictation({});
+      if (state.settings.landingNotice) {
+        showNotice("landed");
+      }
     };
     timers.phase = setTimeout(() => {
       if (!polish) {
@@ -1263,6 +1291,7 @@ export function createMockBackend(): Backend {
       } else if (state.dictation.stage === "editing") {
         showNotice("cancelled", {
           action: null,
+          app: null,
           kind: "cancelled",
           text: "Command cancelled",
         });

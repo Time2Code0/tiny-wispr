@@ -65,6 +65,10 @@ export function SystemSettings() {
     (showPillAlways: boolean) => save({ showPillAlways }),
     [save]
   );
+  const setLanding = useCallback(
+    (landingNotice: boolean) => save({ landingNotice }),
+    [save]
+  );
   const setSounds = useCallback((sounds: boolean) => save({ sounds }), [save]);
   const setDock = useCallback(
     (showInDock: boolean) => save({ showInDock }),
@@ -110,6 +114,12 @@ export function SystemSettings() {
             description="When off, the pill only appears while you dictate."
             label="Show the pill at all times"
             onCheckedChange={setPill}
+          />
+          <SwitchRow
+            checked={settings.landingNotice}
+            description="After each paste, the pill briefly shows which app got your text."
+            label="Landing notice"
+            onCheckedChange={setLanding}
           />
           <SwitchRow
             checked={settings.sounds}

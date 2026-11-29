@@ -87,6 +87,7 @@ pub fn process(
         raw,
         text,
         app,
+        editable: field.editable,
         fixes,
     }))
 }

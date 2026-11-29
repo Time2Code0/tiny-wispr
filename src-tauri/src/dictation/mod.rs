@@ -6,6 +6,7 @@ mod audio;
 pub mod command;
 pub mod desktop;
 pub mod engine;
+pub mod insertion;
 pub mod pipeline;
 pub mod polish;
 mod runtime;
@@ -47,6 +48,8 @@ pub trait Desktop: Send + Sync {
     /// Inserts into whatever has focus. Blocks; called off the runtime thread.
     /// `terminal` asks for terminal-safe paste.
     fn insert(&self, text: &str, settings: &Settings, terminal: bool) -> Result<(), String>;
+    /// Puts `text` on the clipboard as an ordinary entry, to stay there.
+    fn copy(&self, text: &str) -> Result<(), String>;
     fn play(&self, sound: Sound);
     /// The OS says this app may not use the microphone.
     fn microphone_denied(&self) -> bool;

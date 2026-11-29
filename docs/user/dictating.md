@@ -49,6 +49,7 @@ The pill is a small capsule at the bottom centre of the screen the mouse is on. 
 | Listening (hands-free) | A cancel button on the left, the bars, a stop button on the right. |
 | Processing | "Transcribing", then "Polishing" if a language model is cleaning up the text, or "Editing" for a Command Mode command. |
 | Notice | A small card above the pill that goes away by itself. |
+| Landing notice | After a paste, the icon of the app that got your text, with a check, for about 1.5 seconds. Screen readers hear "Pasted into" and the app's name. |
 
 Right-click the idle pill for **Hide for 1 hour**, **Change microphone** and **Settings**. Under Settings → System you can have the pill appear only while you dictate.
 
@@ -69,6 +70,8 @@ Some things cancel silently:
 
 | Notice | Meaning |
 | --- | --- |
+| The app's icon with a check | The Landing notice: your text was pasted into that app. Turn it off under Settings → System. |
+| Copied to clipboard | No text field had focus, so your text was copied instead of pasted. Paste it where you want it. Shows even with the Landing notice off. |
 | Dictation cancelled · Undo | You cancelled. Undo pastes it anyway. |
 | Didn't catch that | No speech was detected, so nothing was pasted. |
 | No microphone found | Plug one in, or pick one in Settings. |
@@ -89,6 +92,8 @@ The paste-last shortcut (also in the menu bar icon's menu) pastes your most rece
 ## Where the words go
 
 Tiny Wispr pastes by putting the text on the clipboard, sending the paste keystroke, and restoring your previous clipboard half a second later. On macOS the text is marked as concealed so clipboard managers skip it. If an app blocks pasting, switch to **Type it out** under Settings → System.
+
+When the app says for sure that nothing that takes text has focus (a button, a list, the desktop), Tiny Wispr copies the text instead, leaves it on the clipboard and shows **Copied to clipboard**. When the app doesn't say, it pastes as usual. This applies to Command Mode results too. On Linux apps never report this, so Tiny Wispr always pastes there.
 
 The app that had focus when you finished decides the writing style: see [Text, styles, dictionary and snippets](text-and-style.md).
 

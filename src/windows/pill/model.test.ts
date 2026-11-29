@@ -21,8 +21,11 @@ const IDLE: DictationState = {
   stage: null,
 };
 
+const NOTES = { id: "com.apple.Notes", name: "Notes" };
+
 const notice = (patch: Partial<Notice>): Notice => ({
   action: null,
+  app: null,
   kind: "error",
   text: "Something went wrong",
   ...patch,
@@ -64,6 +67,30 @@ describe("capsuleView", () => {
     expect(
       view({ notice: notice({}), phase: "notice" }, { showWhenIdle: false })
     ).toBe("idle");
+  });
+
+  it("keeps the check while the Landing or Copied notice shows", () => {
+    const landed = notice({
+      app: NOTES,
+      kind: "landed",
+      text: "Pasted into Notes",
+    });
+    expect(view({ notice: landed, phase: "notice" }, { success: true })).toBe(
+      "success"
+    );
+    expect(
+      view(
+        { notice: notice({ kind: "copied" }), phase: "notice" },
+        { success: true }
+      )
+    ).toBe("success");
+    expect(
+      view(
+        { notice: notice({ kind: "pasteFailed" }), phase: "notice" },
+        { success: true }
+      )
+    ).toBe("idle");
+    expect(view({ notice: landed, phase: "notice" })).toBe("idle");
   });
 
   it("shows the check after insertion, even when hidden while idle", () => {
@@ -174,6 +201,31 @@ describe("announcement", () => {
         phase: "notice",
       })
     ).toBe("Didn't catch that");
+  });
+
+  it("names the app the text went to", () => {
+    expect(
+      announcement({
+        ...IDLE,
+        notice: notice({
+          app: NOTES,
+          kind: "landed",
+          text: "Pasted into Notes",
+        }),
+        phase: "notice",
+      })
+    ).toBe("Pasted into Notes");
+    expect(
+      announcement({
+        ...IDLE,
+        notice: notice({
+          app: NOTES,
+          kind: "copied",
+          text: "Copied to clipboard",
+        }),
+        phase: "notice",
+      })
+    ).toBe("Copied to clipboard. No text field in Notes");
   });
 });
 

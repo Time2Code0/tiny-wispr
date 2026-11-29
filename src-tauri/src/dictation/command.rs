@@ -4,6 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use tw_core::Editable;
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
 use tw_core::text::command::CommandRequest;
 use tw_core::text::count_words;
@@ -20,14 +21,17 @@ pub enum Selection {
     Unknown,
 }
 
-/// Reads the selection through the focused-field API. A copy fallback for
-/// [`Selection::Unknown`] belongs here, so every caller gets it.
-pub fn read_selection(desktop: &dyn Desktop) -> Selection {
-    match desktop.focused_field().around {
+/// Reads the selection through the focused-field API, and whether the field
+/// takes text. A copy fallback for [`Selection::Unknown`] belongs here, so
+/// every caller gets it.
+pub fn read_selection(desktop: &dyn Desktop) -> (Selection, Editable) {
+    let field = desktop.focused_field();
+    let selection = match field.around {
         None => Selection::Unknown,
         Some(around) if around.selection.trim().is_empty() => Selection::Empty,
         Some(around) => Selection::Text(around.selection),
-    }
+    };
+    (selection, field.editable)
 }
 
 /// `None` when cancelled. `started` gets the selection's length in words
@@ -50,7 +54,8 @@ pub fn process(
         Ok(raw) => raw,
         Err(outcome) => return outcome,
     };
-    let selection = match read_selection(deps.desktop.as_ref()) {
+    let (selection, editable) = read_selection(deps.desktop.as_ref());
+    let selection = match selection {
         Selection::Text(text) => text,
         Selection::Empty | Selection::Unknown => {
             return Some(Outcome::Failed(Problem::NoSelection));
@@ -89,6 +94,7 @@ pub fn process(
         raw: instruction,
         text,
         app,
+        editable,
         fixes: 0,
     }))
 }

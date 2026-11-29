@@ -95,6 +95,9 @@ pub struct Settings {
     pub insertion_method: InsertionMethod,
     pub restore_clipboard: bool,
     pub show_pill_always: bool,
+    /// The Landing notice after each paste. "Copied to clipboard" shows
+    /// either way.
+    pub landing_notice: bool,
     pub sounds: bool,
     pub launch_at_login: bool,
     /// macOS only.
@@ -127,6 +130,7 @@ impl Default for Settings {
             insertion_method: InsertionMethod::Paste,
             restore_clipboard: true,
             show_pill_always: true,
+            landing_notice: true,
             sounds: true,
             launch_at_login: false,
             show_in_dock: true,
@@ -189,6 +193,8 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_pill_always: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub landing_notice: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sounds: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launch_at_login: Option<bool>,
@@ -231,6 +237,7 @@ impl Settings {
             insertion_method,
             restore_clipboard,
             show_pill_always,
+            landing_notice,
             sounds,
             launch_at_login,
             show_in_dock,
@@ -260,6 +267,7 @@ impl Settings {
         set(&mut self.insertion_method, insertion_method);
         set(&mut self.restore_clipboard, restore_clipboard);
         set(&mut self.show_pill_always, show_pill_always);
+        set(&mut self.landing_notice, landing_notice);
         set(&mut self.sounds, sounds);
         set(&mut self.launch_at_login, launch_at_login);
         set(&mut self.show_in_dock, show_in_dock);
@@ -297,6 +305,7 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.cleanup_level, CleanupLevel::Light);
         assert!(s.show_pill_always && s.sounds && s.restore_clipboard);
+        assert!(s.landing_notice, "the Landing notice is on by default");
         assert!(!s.onboarding_completed && !s.launch_at_login);
         assert!(!s.check_for_updates, "update checks are opt-in");
         assert_eq!(s.onboarding_step, OnboardingStep::Welcome);

@@ -203,6 +203,8 @@ export interface Settings {
   extraSkillFolders: string[];
   historyRetention: HistoryRetention;
   insertionMethod: InsertionMethod;
+  /** The Landing notice after each paste; "Copied to clipboard" shows either way. */
+  landingNotice: boolean;
   languages: Languages;
   launchAtLogin: boolean;
   llmModel: string | null;
@@ -239,6 +241,10 @@ export type NoticeKind =
   | "polishTimedOut"
   | "commandTimedOut"
   | "commandNeedsModel"
+  /** The Landing notice: the text was pasted into `Notice.app`. */
+  | "landed"
+  /** No text field had focus, so the text was left on the clipboard. */
+  | "copied"
   | "error";
 
 export type NoticeActionKind =
@@ -254,6 +260,8 @@ export interface NoticeAction {
 
 export interface Notice {
   action: NoticeAction | null;
+  /** The app the text went to, for `landed` and `copied`. */
+  app: AppInfo | null;
   kind: NoticeKind;
   text: string;
 }

@@ -52,8 +52,7 @@ describe("mock slow Polish", () => {
     const cancelled = backend.invoke("cancel_dictation", undefined);
     await vi.advanceTimersByTimeAsync(100);
     await cancelled;
-    expect(state.dictation.phase).toBe("idle");
-    expect(state.dictation.notice).toBeNull();
+    expect(state.dictation.notice?.kind).toBe("landed");
     expect(state.history).toHaveLength(before + 1);
     const [entry] = state.history;
     expect(entry?.finalText).toBe(entry?.rawText);
@@ -75,6 +74,7 @@ describe("mock Command Mode", () => {
     await backend.invoke("cancel_dictation", undefined);
     expect(state.dictation.notice).toEqual({
       action: null,
+      app: null,
       kind: "cancelled",
       text: "Command cancelled",
     });
@@ -138,5 +138,51 @@ describe("mock instructions", () => {
       group: "Keep it short.",
       user: "",
     });
+  });
+});
+
+describe("mock Landing notice", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function dictate(landingNotice: boolean) {
+    vi.stubGlobal("window", { location: { pathname: "/pill.html" } });
+    const backend = createMockBackend();
+    const mock = window.__tinyWisprMock as MockControls;
+    const state = mock.state as Inspectable;
+    mock.settings({ landingNotice, llmModel: null, sttModel: "base" });
+    const started = backend.invoke("start_dictation", { mode: "handsFree" });
+    await vi.advanceTimersByTimeAsync(1000);
+    await started;
+    const stopped = backend.invoke("stop_dictation", undefined);
+    await vi.advanceTimersByTimeAsync(1000);
+    await stopped;
+    return { mock, state };
+  }
+
+  it("shows the app the text was pasted into, for 1.5 seconds", async () => {
+    const { state } = await dictate(true);
+    const app = state.history[0]?.app;
+    expect(state.dictation.notice).toEqual({
+      action: null,
+      app,
+      kind: "landed",
+      text: `Pasted into ${app?.name}`,
+    });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(state.dictation.phase).toBe("idle");
+  });
+
+  it("shows nothing when turned off, but Copied to clipboard still shows", async () => {
+    const { mock, state } = await dictate(false);
+    expect(state.dictation.phase).toBe("idle");
+    mock.notice("copied");
+    expect(state.dictation.notice?.text).toBe("Copied to clipboard");
+    expect(state.dictation.notice?.app).toEqual(state.history[0]?.app);
   });
 });

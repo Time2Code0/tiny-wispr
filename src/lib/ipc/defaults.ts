@@ -12,6 +12,7 @@ export function defaultSettings(platform: Platform): Settings {
     extraSkillFolders: [],
     historyRetention: "forever",
     insertionMethod: "paste",
+    landingNotice: true,
     languages: { autoDetect: true, selected: ["en"] },
     launchAtLogin: false,
     llmModel: null,
