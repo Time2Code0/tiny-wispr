@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::languages::language_name;
 use crate::text::WritingStyle;
 
 pub const PERSONAL_MESSAGES_ID: &str = "personal-messages";
@@ -74,6 +75,9 @@ pub struct AppGroup {
     pub built_in: bool,
     /// Developer groups only: spell spoken file names from the Project.
     pub use_project_names: bool,
+    /// The language Polish writes in, as an ISO code. `None`: the language
+    /// the user speaks.
+    pub write_in: Option<String>,
 }
 
 /// The user's changes to one group's settings.
@@ -104,15 +108,26 @@ pub struct AppPlacement {
 pub struct AppGroupChanges {
     pub groups: BTreeMap<String, GroupChange>,
     pub apps: BTreeMap<String, AppPlacement>,
+    /// The "Write in" language by group id, for groups that chose one.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub write_in: BTreeMap<String, String>,
 }
 
 /// Argument of `update_app_group`: the fields to change, absent ones are
 /// left alone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppGroupUpdate {
     pub style: Option<WritingStyle>,
     pub use_project_names: Option<bool>,
+    /// `null` sets the language the user speaks.
+    #[serde(deserialize_with = "present")]
+    pub write_in: Option<Option<String>>,
+}
+
+/// Tells a field set to `null` from one that is absent.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
 }
 
 /// The style per fixed category, as settings stored it before App groups.
@@ -132,6 +147,8 @@ pub enum GroupError {
     NotFound,
     #[error("That app has no name or id")]
     NoApp,
+    #[error("Tiny Wispr doesn't know that language")]
+    UnknownLanguage,
 }
 
 struct BuiltInGroup {
@@ -344,6 +361,20 @@ const BUILT_IN_APPS: &[BuiltInApp] = &[
 impl AppGroupChanges {
     pub fn update(&mut self, id: &str, update: AppGroupUpdate) -> Result<(), GroupError> {
         built_in_group(id).ok_or(GroupError::NotFound)?;
+        if let Some(Some(code)) = &update.write_in
+            && language_name(code).is_none()
+        {
+            return Err(GroupError::UnknownLanguage);
+        }
+        match update.write_in {
+            Some(Some(code)) => {
+                self.write_in.insert(id.to_owned(), code);
+            }
+            Some(None) => {
+                self.write_in.remove(id);
+            }
+            None => {}
+        }
         if let Some(style) = update.style {
             self.set_style(id, style)?;
         }
@@ -406,6 +437,7 @@ impl AppGroupChanges {
     /// built-in apps, and keeps the apps the user placed themselves.
     pub fn restore_defaults(&mut self) {
         self.groups.retain(|id, _| built_in_group(id).is_none());
+        self.write_in.retain(|id, _| built_in_group(id).is_none());
         self.apps.retain(|key, _| built_in_app(key).is_none());
     }
 
@@ -495,6 +527,7 @@ fn resolve(group: &BuiltInGroup, changes: &AppGroupChanges) -> AppGroup {
         apps,
         built_in: true,
         use_project_names: change.use_project_names.unwrap_or(true),
+        write_in: changes.write_in.get(group.id).cloned(),
     }
 }
 
@@ -995,5 +1028,94 @@ mod tests {
             .find(|app| app.name == "Visual Studio Code")
             .map(|app| app.id);
         assert_eq!(listed.as_deref(), Some("com.microsoft.vscode"));
+    }
+}
+
+#[cfg(test)]
+mod write_in_tests {
+    use super::*;
+
+    fn write_in(lang: Option<&str>) -> AppGroupUpdate {
+        AppGroupUpdate {
+            write_in: Some(lang.map(str::to_owned)),
+            ..AppGroupUpdate::default()
+        }
+    }
+
+    #[test]
+    fn write_in_is_the_spoken_language_until_a_group_chooses_one() {
+        let mut changes = AppGroupChanges::default();
+        assert!(app_groups(&changes).iter().all(|g| g.write_in.is_none()));
+        changes
+            .update(WORK_MESSAGES_ID, write_in(Some("en")))
+            .unwrap();
+        changes
+            .update(OTHER_GROUP_ID, write_in(Some("de")))
+            .unwrap();
+        let slack = group_for_app(Some("com.tinyspeck.slackmacgap"), "Slack", &changes);
+        assert_eq!(slack.write_in.as_deref(), Some("en"));
+        assert_eq!(
+            group_for_app(None, "Unknown", &changes).write_in.as_deref(),
+            Some("de")
+        );
+        assert_eq!(group_by_id(EMAIL_ID, &changes).write_in, None);
+        let json = serde_json::to_value(&changes).unwrap();
+        assert_eq!(
+            json["writeIn"],
+            serde_json::json!({ "other": "de", "work-messages": "en" })
+        );
+
+        changes.update(WORK_MESSAGES_ID, write_in(None)).unwrap();
+        changes.update(OTHER_GROUP_ID, write_in(None)).unwrap();
+        assert_eq!(changes, AppGroupChanges::default());
+        assert!(
+            serde_json::to_value(&changes)
+                .unwrap()
+                .get("writeIn")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn an_update_without_write_in_leaves_it_alone() {
+        let mut changes = AppGroupChanges::default();
+        changes.update(EMAIL_ID, write_in(Some("es"))).unwrap();
+        let style = AppGroupUpdate {
+            style: Some(WritingStyle::Casual),
+            ..AppGroupUpdate::default()
+        };
+        changes.update(EMAIL_ID, style).unwrap();
+        assert_eq!(
+            group_by_id(EMAIL_ID, &changes).write_in.as_deref(),
+            Some("es")
+        );
+        let cleared: AppGroupUpdate = serde_json::from_str(r#"{"writeIn":null}"#).unwrap();
+        assert_eq!(cleared.write_in, Some(None));
+        let absent: AppGroupUpdate = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.write_in, None);
+    }
+
+    #[test]
+    fn write_in_takes_only_known_languages_and_known_groups() {
+        let mut changes = AppGroupChanges::default();
+        assert_eq!(
+            changes.update(EMAIL_ID, write_in(Some("xx"))),
+            Err(GroupError::UnknownLanguage)
+        );
+        assert_eq!(
+            changes.update("gone", write_in(Some("en"))),
+            Err(GroupError::NotFound)
+        );
+        assert_eq!(changes, AppGroupChanges::default());
+    }
+
+    #[test]
+    fn restoring_default_groups_resets_their_write_in() {
+        let mut changes = AppGroupChanges::default();
+        changes
+            .update(WORK_MESSAGES_ID, write_in(Some("en")))
+            .unwrap();
+        changes.restore_defaults();
+        assert_eq!(group_by_id(WORK_MESSAGES_ID, &changes).write_in, None);
     }
 }

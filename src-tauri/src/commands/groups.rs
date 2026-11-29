@@ -85,7 +85,7 @@ fn change_groups(
 fn group_error(err: groups::GroupError) -> CommandError {
     let kind = match err {
         groups::GroupError::NotFound => ErrorKind::NotFound,
-        groups::GroupError::NoApp => ErrorKind::InvalidInput,
+        groups::GroupError::NoApp | groups::GroupError::UnknownLanguage => ErrorKind::InvalidInput,
     };
     CommandError::new(kind, err.to_string())
 }

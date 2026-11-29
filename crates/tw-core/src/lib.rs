@@ -9,6 +9,7 @@ pub mod groups;
 pub mod history;
 pub mod hotkey;
 pub mod instructions;
+pub mod languages;
 pub mod models;
 pub mod permissions;
 pub mod settings;
