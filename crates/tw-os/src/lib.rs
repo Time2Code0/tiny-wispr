@@ -14,6 +14,7 @@ pub mod insert;
 pub mod keys;
 pub mod permissions;
 pub mod project;
+pub mod skills;
 
 #[cfg(target_os = "linux")]
 mod linux;
