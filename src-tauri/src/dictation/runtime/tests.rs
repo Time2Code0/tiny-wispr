@@ -123,6 +123,8 @@ struct FakeDesktop {
     inserted: Mutex<Vec<String>>,
     sounds: Mutex<Vec<Sound>>,
     fail_insert: AtomicBool,
+    /// Whether each insertion was terminal-safe.
+    into_terminal: Mutex<Vec<bool>>,
 }
 
 impl Desktop for FakeDesktop {
@@ -130,11 +132,12 @@ impl Desktop for FakeDesktop {
         lock(&self.frontmost).clone()
     }
 
-    fn insert(&self, text: &str, _settings: &Settings) -> Result<(), String> {
+    fn insert(&self, text: &str, _settings: &Settings, terminal: bool) -> Result<(), String> {
         if self.fail_insert.load(Ordering::Relaxed) {
             return Err("nothing has focus".into());
         }
         lock(&self.inserted).push(text.to_owned());
+        lock(&self.into_terminal).push(terminal);
         Ok(())
     }
 
@@ -445,11 +448,8 @@ fn the_frontmost_apps_group_style_reaches_the_pasted_text() {
             "Hello world",
         ),
         (Some(app("Mail", "com.apple.mail")), "Hello world!"),
-        // Developer tools keeps its default Style.
-        (
-            Some(app("Ghostty", "com.mitchellh.ghostty")),
-            "Hello world.",
-        ),
+        // Developer tools: no capital at the start, no final period.
+        (Some(app("Ghostty", "com.mitchellh.ghostty")), "hello world"),
         (Some(app("Notes", "com.apple.Notes")), "hello world"),
         (None, "hello world"),
     ];
@@ -468,6 +468,26 @@ fn the_frontmost_apps_group_style_reaches_the_pasted_text() {
         h.hold_and_release();
         h.pump_until("insertion", |h| !h.inserted().is_empty());
         assert_eq!(h.inserted(), vec![expected], "{frontmost:?}");
+    }
+}
+
+#[test]
+fn a_paste_into_a_terminal_is_terminal_safe() {
+    let cases = [
+        ("Ghostty", "com.mitchellh.ghostty", true),
+        ("Terminal", "com.apple.Terminal", true),
+        ("Cursor", "com.todesktop.230313mzl4w4u92", false),
+        ("Notes", "com.apple.Notes", false),
+    ];
+    for (name, id, terminal) in cases {
+        let mut h = Harness::new(Setup::default());
+        *lock(&h.desktop.frontmost) = Some(AppInfo {
+            name: name.into(),
+            id: Some(id.into()),
+        });
+        h.hold_and_release();
+        h.pump_until("insertion", |h| !h.inserted().is_empty());
+        assert_eq!(*lock(&h.desktop.into_terminal), vec![terminal], "{name}");
     }
 }
 

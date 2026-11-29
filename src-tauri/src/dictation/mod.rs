@@ -41,7 +41,8 @@ pub trait AudioSource: Send {
 pub trait Desktop: Send + Sync {
     fn frontmost_app(&self) -> Option<AppInfo>;
     /// Inserts into whatever has focus. Blocks; called off the runtime thread.
-    fn insert(&self, text: &str, settings: &Settings) -> Result<(), String>;
+    /// `terminal` asks for terminal-safe paste.
+    fn insert(&self, text: &str, settings: &Settings, terminal: bool) -> Result<(), String>;
     fn play(&self, sound: Sound);
     /// The OS says this app may not use the microphone.
     fn microphone_denied(&self) -> bool;

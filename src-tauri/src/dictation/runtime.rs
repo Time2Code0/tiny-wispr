@@ -345,7 +345,9 @@ impl Runtime {
         let settings = self.deps.data.settings.get();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            if let Err(err) = desktop.insert(&text, &settings) {
+            let app = desktop.frontmost_app();
+            let terminal = tw_core::groups::is_terminal(app.and_then(|a| a.id).as_deref());
+            if let Err(err) = desktop.insert(&text, &settings, terminal) {
                 tracing::warn!(%err, "insertion failed");
                 let shortcut = settings.shortcuts.paste_last.display(Platform::current());
                 let _ = tx.send(Msg::Event(Event::InsertFailed {

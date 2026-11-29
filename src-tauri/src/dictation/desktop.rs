@@ -21,10 +21,11 @@ impl Desktop for SystemDesktop {
         })
     }
 
-    fn insert(&self, text: &str, settings: &Settings) -> Result<(), String> {
+    fn insert(&self, text: &str, settings: &Settings, terminal: bool) -> Result<(), String> {
         let options = InsertOptions {
             method: settings.insertion_method,
             restore_clipboard: settings.restore_clipboard,
+            terminal,
             ..InsertOptions::default()
         };
         tw_os::insert::insert_text(text, &options).map_err(|err| err.to_string())

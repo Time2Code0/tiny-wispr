@@ -131,7 +131,7 @@ impl Desktop for FileDesktop {
         None
     }
 
-    fn insert(&self, text: &str, _settings: &Settings) -> Result<(), String> {
+    fn insert(&self, text: &str, _settings: &Settings, _terminal: bool) -> Result<(), String> {
         fs::write(&self.out, text).map_err(|err| err.to_string())
     }
 
