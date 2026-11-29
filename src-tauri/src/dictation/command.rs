@@ -74,7 +74,7 @@ pub fn process(
         style: group.style,
         group_type: group.group_type,
         vocabulary,
-        instructions: deps.data.instructions.layers(),
+        instructions: pipeline::instruction_layers(deps, &settings, app.as_ref(), &group),
         reasoning_model: false,
     };
     if cancel.load(Ordering::SeqCst) {

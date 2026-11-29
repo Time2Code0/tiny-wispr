@@ -193,6 +193,8 @@ export const getInstructions = (scope: InstructionsScope) =>
   backend.invoke("get_instructions", { scope });
 export const setInstructions = (scope: InstructionsScope, text: string) =>
   backend.invoke("set_instructions", { scope, text });
+export const listAppInstructions = () =>
+  backend.invoke("list_app_instructions", undefined);
 
 // app groups
 export const listAppGroups = () => backend.invoke("list_app_groups", undefined);

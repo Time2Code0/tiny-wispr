@@ -82,6 +82,65 @@ describe("mock Command Mode", () => {
   });
 });
 
+describe("mock instructions", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("gives a dictation the layers of its app and group", async () => {
+    vi.stubGlobal("window", { location: { pathname: "/pill.html" } });
+    const backend = createMockBackend();
+    const mock = window.__tinyWisprMock as MockControls;
+    const state = mock.state as Inspectable & {
+      lastInstructions: { app: string; group: string; user: string } | null;
+    };
+    mock.settings({ llmModel: null, sttModel: "base" });
+    const settle = async <T>(call: Promise<T>) => {
+      await vi.advanceTimersByTimeAsync(500);
+      return call;
+    };
+    await settle(
+      backend.invoke("set_instructions", {
+        scope: { id: "com.tinyspeck.slackmacgap", kind: "app" },
+        text: "No emoji.",
+      })
+    );
+    await settle(
+      backend.invoke("set_instructions", {
+        scope: { id: "work-messages", kind: "group" },
+        text: "Keep it short.",
+      })
+    );
+    // The app's other id finds the same file.
+    expect(
+      await settle(
+        backend.invoke("get_instructions", {
+          scope: { id: "Slack", kind: "app" },
+        })
+      )
+    ).toEqual({ text: "No emoji.", truncated: false });
+    // The sample apps take turns; make the next dictation's Slack.
+    state.history.length = 0;
+    const started = backend.invoke("start_dictation", { mode: "handsFree" });
+    await vi.advanceTimersByTimeAsync(2000);
+    await started;
+    const stopped = backend.invoke("stop_dictation", undefined);
+    await vi.advanceTimersByTimeAsync(3000);
+    await stopped;
+    const [entry] = state.history;
+    expect(entry?.app?.name).toBe("Slack");
+    expect(state.lastInstructions).toEqual({
+      app: "No emoji.",
+      group: "Keep it short.",
+      user: "",
+    });
+  });
+});
+
 describe("mock Landing notice", () => {
   beforeEach(() => {
     vi.useFakeTimers();

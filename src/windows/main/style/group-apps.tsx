@@ -1,11 +1,21 @@
 import type { AppGroup, AppRef, RecentApp } from "@/lib/ipc";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
-import { PlusSignIcon } from "@hugeicons/core-free-icons";
+import { NoteIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 
 import { AppIcon } from "@/components/app-icon";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import {
   Menu,
@@ -18,6 +28,7 @@ import {
 } from "@/components/ui/menu";
 import { listRecentApps } from "@/lib/ipc";
 
+import { InstructionsEditor, useInstructions } from "./instructions-editor";
 import { OTHER_GROUP_ID } from "./styles";
 
 export type PlaceApp = (app: AppRef, groupId: string) => void;
@@ -41,17 +52,45 @@ function PlaceItem({
   return <MenuItem onClick={place}>{children}</MenuItem>;
 }
 
+/** The editor for one app's App instructions, mounted while its dialog is
+ * open. */
+function AppInstructionsEditor({
+  app,
+  onSaved,
+}: {
+  app: AppRef;
+  onSaved: () => void;
+}) {
+  const instructions = useInstructions({ id: app.id, kind: "app" }, onSaved);
+  return (
+    <InstructionsEditor
+      autoFocus
+      instructions={instructions}
+      label={`Instructions for ${app.name}`}
+      placeholder="Sign off with Cheers."
+      savedInline
+    />
+  );
+}
+
 function AppChip({
   app,
   group,
   groups,
+  hasInstructions,
+  onInstructionsSaved,
   onPlace,
 }: {
   app: AppRef;
   group: AppGroup;
   groups: AppGroup[];
+  hasInstructions: boolean;
+  onInstructionsSaved: () => void;
   onPlace: PlaceApp;
 }) {
+  const [editing, setEditing] = useState(false);
+  const edit = useCallback(() => setEditing(true), []);
+  const chip = useRef<HTMLButtonElement>(null);
   const targets = groups.filter(
     (g) => g.id !== group.id && g.id !== OTHER_GROUP_ID
   );
@@ -59,12 +98,27 @@ function AppChip({
     <li className="flex">
       <Menu>
         <MenuTrigger
+          ref={chip}
           render={<Button size="xs" type="button" variant="outline" />}
         >
           <AppIcon id={app.id} />
           {app.name}
+          {hasInstructions ? (
+            <>
+              <Icon
+                aria-hidden="true"
+                className="text-foreground-muted"
+                icon={NoteIcon}
+              />
+              <span className="sr-only">, has its own instructions</span>
+            </>
+          ) : null}
         </MenuTrigger>
         <MenuPopup align="start">
+          <MenuItem onClick={edit}>
+            {hasInstructions ? "Edit instructions" : "Add instructions"}
+          </MenuItem>
+          <MenuSeparator />
           <MenuGroup>
             <MenuGroupLabel>Move to</MenuGroupLabel>
             {targets.map((target) => (
@@ -84,6 +138,23 @@ function AppChip({
           </PlaceItem>
         </MenuPopup>
       </Menu>
+      <Dialog onOpenChange={setEditing} open={editing}>
+        <DialogPopup finalFocus={chip}>
+          <DialogHeader>
+            <DialogTitle>Instructions for {app.name}</DialogTitle>
+            <DialogDescription>
+              Only for {app.name}, in whichever group it's in. They win over the
+              group's and yours where they disagree.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <AppInstructionsEditor app={app} onSaved={onInstructionsSaved} />
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" />}>Done</DialogClose>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </li>
   );
 }
@@ -157,15 +228,20 @@ function AddApp({
   );
 }
 
-/** The apps of one group, each with a menu to move or remove it, and a menu
- * to add an app from history. */
+/** The apps of one group, each with a menu to edit its instructions, move
+ * or remove it, and a menu to add an app from history. */
 export function GroupApps({
+  appsWithInstructions,
   group,
   groups,
+  onInstructionsSaved,
   onPlace,
 }: {
+  /** Ids of the apps that have App instructions. */
+  appsWithInstructions: readonly string[];
   group: AppGroup;
   groups: AppGroup[];
+  onInstructionsSaved: () => void;
   onPlace: PlaceApp;
 }) {
   return (
@@ -175,7 +251,9 @@ export function GroupApps({
           app={app}
           group={group}
           groups={groups}
+          hasInstructions={appsWithInstructions.includes(app.id)}
           key={app.id}
+          onInstructionsSaved={onInstructionsSaved}
           onPlace={onPlace}
         />
       ))}

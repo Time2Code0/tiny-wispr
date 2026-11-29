@@ -37,16 +37,43 @@ export function instructionsFileName(scope: InstructionsScope): string {
   }
 }
 
+/** Mirrors `InstructionLayers`: the layers one Dictation gets. */
+export interface InstructionLayers {
+  app: string;
+  group: string;
+  user: string;
+}
+
 /** The `instructions` folder, in memory. */
 export function createInstructionsFiles() {
-  const files = new Map<string, string>();
+  const files = new Map<string, { scope: InstructionsScope; text: string }>();
+  const read = (scope: InstructionsScope): InstructionsText =>
+    limitInstructions(files.get(instructionsFileName(scope))?.text ?? "");
   return {
+    /** Mirrors `InstructionsFiles::app_ids`. */
+    appIds(): string[] {
+      return [...files.values()]
+        .flatMap(({ scope, text }) =>
+          scope.kind === "app" && text.trim() !== "" ? [scope.id] : []
+        )
+        .sort();
+    },
     /** Changes a file as another editor would, without the limit. */
     edit(scope: InstructionsScope, text: string) {
-      files.set(instructionsFileName(scope), text);
+      files.set(instructionsFileName(scope), { scope, text });
     },
-    read(scope: InstructionsScope): InstructionsText {
-      return limitInstructions(files.get(instructionsFileName(scope)) ?? "");
+    /** Mirrors `InstructionsFiles::layers`. */
+    layers(groupId: string, appId: string | null): InstructionLayers {
+      return {
+        app: appId === null ? "" : read({ id: appId, kind: "app" }).text,
+        group: read({ id: groupId, kind: "group" }).text,
+        user: read({ kind: "user" }).text,
+      };
+    },
+    read,
+    /** Removes the layer's file, as when its group is deleted. */
+    remove(scope: InstructionsScope) {
+      files.delete(instructionsFileName(scope));
     },
     write(scope: InstructionsScope, text: string): InstructionsText {
       const limited = limitInstructions(text);
@@ -54,7 +81,7 @@ export function createInstructionsFiles() {
         files.delete(instructionsFileName(scope));
         return { text: "", truncated: false };
       }
-      files.set(instructionsFileName(scope), limited.text);
+      files.set(instructionsFileName(scope), { scope, text: limited.text });
       return limited;
     },
   };

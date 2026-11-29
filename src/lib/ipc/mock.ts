@@ -14,6 +14,7 @@ import type {
   HistoryEntry,
   HistoryRetention,
   Hotkey,
+  InstructionsScope,
   ListenerState,
   ListenerStatus,
   MainRoute,
@@ -51,6 +52,7 @@ import {
   appGroups,
   groupById,
   groupForApp,
+  appId as instructionsAppId,
   type LegacyStyles,
   mockIcon,
   OTHER_GROUP_ID,
@@ -60,7 +62,10 @@ import {
   updateGroup,
 } from "./mock-groups";
 import { validateHotkey } from "./mock-hotkey";
-import { createInstructionsFiles } from "./mock-instructions";
+import {
+  createInstructionsFiles,
+  type InstructionLayers,
+} from "./mock-instructions";
 import { MOCK_PROJECT_FILES } from "./mock-project";
 import { MOCK_SKILL_NAMES } from "./mock-skills";
 import { approximatePolish, modelTimeLimitMs } from "./mock-text";
@@ -113,10 +118,11 @@ export interface MockControls {
   /** The rectangles last sent with `set_pill_hit_regions`. */
   readonly hitRegions: readonly PillRect[];
   /**
-   * Changes Your instructions file as another editor would, without the
-   * limit, e.g. to see the warning for a long file.
+   * Changes an Instructions file (Your instructions unless `scope` says
+   * otherwise) as another editor would, without the limit, e.g. to see the
+   * warning for a long file.
    */
-  instructionsFile: (text: string) => void;
+  instructionsFile: (text: string, scope?: InstructionsScope) => void;
   /** Fixes the simulated input level (0..1), or `null` for simulated speech. */
   level: (value: number | null) => void;
   /**
@@ -792,6 +798,8 @@ export function createMockBackend(): Backend {
     fixedLevel: null as number | null,
     history: seedHistory(now),
     hitRegions: [] as PillRect[],
+    /** The Instructions the last dictation gave the language model. */
+    lastInstructions: null as InstructionLayers | null,
     listenerOverride: null as ListenerState | null,
     microphones: [
       { id: "builtin", isDefault: true, name: "MacBook Pro Microphone" },
@@ -1047,6 +1055,10 @@ export function createMockBackend(): Backend {
       timers.skipPolish = null;
       const app = SAMPLE_APPS[index % SAMPLE_APPS.length] ?? SAMPLE_APPS[0];
       const group = groupForApp(app.id, app.name, state.settings.appGroups);
+      state.lastInstructions = instructions.layers(
+        group.id,
+        instructionsAppId(app.id, app.name, state.settings.appGroups)
+      );
       const cleaned =
         group.groupType === "developer"
           ? approximatePolish(
@@ -1233,6 +1245,19 @@ export function createMockBackend(): Backend {
     emit("history:changed", null);
   }
 
+  /** Mirrors `stored_scope`: App instructions are kept under the id the
+   * app's group lists it by. */
+  function storedScope(scope: InstructionsScope): InstructionsScope {
+    if (scope.kind !== "app") {
+      return scope;
+    }
+    const id = instructionsAppId(scope.id, "", state.settings.appGroups);
+    if (id === null) {
+      throw new IpcError("invalidInput", "Choose an app");
+    }
+    return { id, kind: "app" };
+  }
+
   const files = createMockFileJobs({
     dictationBusy: () =>
       state.dictation.phase === "listening" ||
@@ -1376,7 +1401,7 @@ export function createMockBackend(): Backend {
       platform,
       totalMemoryBytes: 36 * 1024 ** 3,
     }),
-    get_instructions: ({ scope }) => instructions.read(scope),
+    get_instructions: ({ scope }) => instructions.read(storedScope(scope)),
     get_listener_status: () => listenerStatus(),
     get_permissions: () => state.permissions,
     get_recommendation: () => ({
@@ -1425,6 +1450,7 @@ export function createMockBackend(): Backend {
       return null;
     },
     list_app_groups: () => appGroups(state.settings.appGroups),
+    list_app_instructions: () => instructions.appIds(),
     list_dictionary: () => state.dictionary,
     list_history: ({ cursor, query }) => {
       const needle = query?.trim().toLowerCase();
@@ -1496,7 +1522,8 @@ export function createMockBackend(): Backend {
       return appGroups(next.appGroups);
     },
     save_file_transcript: () => true,
-    set_instructions: ({ scope, text }) => instructions.write(scope, text),
+    set_instructions: ({ scope, text }) =>
+      instructions.write(storedScope(scope), text),
     set_pill_hit_regions: ({ rects }) => {
       state.hitRegions = rects;
       return null;
@@ -1647,8 +1674,8 @@ export function createMockBackend(): Backend {
     get hitRegions() {
       return state.hitRegions;
     },
-    instructionsFile(text) {
-      instructions.edit({ kind: "user" }, text);
+    instructionsFile(text, scope = { kind: "user" }) {
+      instructions.edit(storedScope(scope), text);
     },
     level(value) {
       state.fixedLevel =

@@ -15,6 +15,7 @@ use tw_core::dictation::machine::{Event, Instant, Problem, Sound};
 use tw_core::dictation::{NoticeActionKind, NoticeKind};
 use tw_core::history::{HistoryRetention, HistoryStore};
 use tw_core::hotkey::HotkeyAction::{Cancel, CommandMode, HandsFree, PushToTalk};
+use tw_core::instructions::InstructionLayers;
 use tw_core::text::command::CommandRequest;
 use tw_core::text::polish::PolishRequest;
 use tw_core::text::{AppInfo, DictionaryEntry, Snippet};
@@ -736,6 +737,73 @@ fn your_instructions_reach_the_model_and_edits_apply_to_the_next_dictation() {
     assert_eq!(requests[1].instructions.user, "Never use em dashes.");
 }
 
+fn instructions_file(h: &Harness, name: &str, text: &str) {
+    let file = h.data.paths.instructions_dir.join(name);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, text).unwrap();
+}
+
+#[test]
+fn the_apps_group_and_its_own_instructions_reach_the_model_in_order() {
+    let model = FakePolisher::new(|_| Some("We ship it on Friday.".into()));
+    let mut h = very_casual(" So we ship it on Friday.", model.clone());
+    instructions_file(&h, "user.md", "British spelling.");
+    instructions_file(&h, "groups/email.md", "Keep it short.");
+    instructions_file(&h, "groups/work-messages.md", "No greetings.");
+    instructions_file(&h, "apps/com.apple.mail.md", "Sign off with Cheers.");
+    let mail = AppInfo {
+        name: "Mail".into(),
+        id: Some("com.apple.mail".into()),
+    };
+    let outlook = AppInfo {
+        name: "Outlook".into(),
+        id: Some("com.microsoft.Outlook".into()),
+    };
+
+    *lock(&h.desktop.frontmost) = Some(mail.clone());
+    h.dictate();
+    *lock(&h.desktop.frontmost) = Some(outlook);
+    h.dictate();
+    h.data
+        .settings
+        .update(|s| {
+            s.app_groups
+                .place_app(
+                    &tw_core::groups::AppRef {
+                        id: "com.apple.mail".into(),
+                        name: "Mail".into(),
+                    },
+                    tw_core::groups::WORK_MESSAGES_ID,
+                )
+                .unwrap();
+        })
+        .unwrap();
+    *lock(&h.desktop.frontmost) = Some(mail);
+    h.dictate();
+    *lock(&h.desktop.frontmost) = None;
+    h.dictate();
+
+    let layers: Vec<_> = model
+        .requests()
+        .into_iter()
+        .map(|r| r.instructions)
+        .collect();
+    let expected = |group: &str, app: &str| InstructionLayers {
+        user: "British spelling.".into(),
+        group: group.into(),
+        app: app.into(),
+    };
+    assert_eq!(
+        layers,
+        vec![
+            expected("Keep it short.", "Sign off with Cheers."),
+            expected("Keep it short.", ""),
+            expected("No greetings.", "Sign off with Cheers."),
+            expected("", ""),
+        ]
+    );
+}
+
 #[test]
 fn at_cleanup_level_none_no_instructions_reach_a_model() {
     let model = FakePolisher::new(|_| Some("Wrong.".into()));
@@ -1364,6 +1432,23 @@ impl Harness {
     fn settle(&mut self) {
         self.pump_until("the pipeline to end", |h| h.runtime.running.is_empty());
     }
+}
+
+#[test]
+fn command_mode_gets_the_frontmost_apps_group_and_app_instructions() {
+    let model = FakePolisher::commands("Sorry, I can't make Thursday.");
+    let mut h = command_mode(" Make this shorter.", model.clone());
+    instructions_file(&h, "groups/email.md", "Keep it short.");
+    instructions_file(&h, "apps/com.microsoft.outlook.md", "Sign off with Cheers.");
+    *lock(&h.desktop.frontmost) = Some(AppInfo {
+        name: "Microsoft Outlook".into(),
+        id: Some("com.microsoft.Outlook".into()),
+    });
+    h.command();
+    h.pump_until("insertion", |h| !h.inserted().is_empty());
+    let requests = model.command_requests();
+    assert_eq!(requests[0].instructions.group, "Keep it short.");
+    assert_eq!(requests[0].instructions.app, "Sign off with Cheers.");
 }
 
 #[test]

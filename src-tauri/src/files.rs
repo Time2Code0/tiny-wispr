@@ -299,7 +299,11 @@ impl Job {
             })?;
         let dictionary = self.deps.data.dictionary.get();
         let snippets = self.deps.data.snippets.get();
-        let instructions = self.deps.data.instructions.layers();
+        let instructions = self
+            .deps
+            .data
+            .instructions
+            .layers(groups::OTHER_GROUP_ID, None);
         let vocabulary: Vec<String> = dictionary.iter().map(|e| e.word.clone()).collect();
         let options = pipeline::transcribe_options(&settings, &vocabulary);
         let mut paragraphs = Vec::new();

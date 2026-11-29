@@ -33,6 +33,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useIpcQuery } from "@/hooks/use-ipc-query";
 import {
   listAppGroups,
+  listAppInstructions,
   listModels,
   placeApp,
   restoreDefaultGroups,
@@ -43,6 +44,7 @@ import {
 import { Page, Section } from "../page";
 import { hashFor } from "../route";
 import { GroupApps, type PlaceApp } from "../style/group-apps";
+import { GroupInstructions } from "../style/group-instructions";
 import {
   GROUP_TYPES,
   OTHER_GROUP_ID,
@@ -57,6 +59,7 @@ const SAVED_MS = 2000;
 const MODELS_EVENTS = ["models:changed"] as const;
 
 const GROUPS_EVENTS = ["settings:changed"] as const;
+const NO_APPS: readonly string[] = [];
 
 const STYLE_ITEMS = STYLE_ORDER.map((value) => ({
   label: STYLES[value].label,
@@ -67,15 +70,19 @@ const isStyle = (value: unknown): value is WritingStyle =>
   typeof value === "string" && value in STYLES;
 
 function GroupCard({
+  appsWithInstructions,
   group,
   groups,
   onChange,
+  onInstructionsSaved,
   onPlace,
   onProjectNames,
 }: {
+  appsWithInstructions: readonly string[];
   group: AppGroup;
   groups: AppGroup[];
   onChange: (id: string, style: WritingStyle) => void;
+  onInstructionsSaved: () => void;
   onPlace: PlaceApp;
   onProjectNames: (id: string, on: boolean) => void;
 }) {
@@ -153,8 +160,17 @@ function GroupCard({
           Every app that isn't in another group.
         </p>
       ) : (
-        <GroupApps group={group} groups={groups} onPlace={onPlace} />
+        <GroupApps
+          appsWithInstructions={appsWithInstructions}
+          group={group}
+          groups={groups}
+          onInstructionsSaved={onInstructionsSaved}
+          onPlace={onPlace}
+        />
       )}
+      <div className="border-t pt-2">
+        <GroupInstructions group={group} />
+      </div>
     </li>
   );
 }
@@ -309,6 +325,7 @@ export function StylePage() {
   const { settings, save } = useSavedSettings();
   const models = useIpcQuery(listModels, MODELS_EVENTS);
   const groups = useIpcQuery(listAppGroups, GROUPS_EVENTS);
+  const instructedApps = useIpcQuery(listAppInstructions);
   const [saved, setSaved] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -419,10 +436,12 @@ export function StylePage() {
           <ul className="flex flex-col gap-2">
             {groups.data.map((group) => (
               <GroupCard
+                appsWithInstructions={instructedApps.data ?? NO_APPS}
                 group={group}
                 groups={groups.data ?? []}
                 key={group.id}
                 onChange={changeStyle}
+                onInstructionsSaved={instructedApps.refetch}
                 onPlace={place}
                 onProjectNames={changeProjectNames}
               />

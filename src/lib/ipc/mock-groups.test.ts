@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { migrateSettings } from "./mock";
 import {
   appGroups,
+  appId,
   groupById,
   groupForApp,
   mockIcon,
@@ -210,5 +211,24 @@ describe("mock app groups", () => {
   it("has icons for built-in apps only", () => {
     expect(mockIcon("slack")?.startsWith("data:image/svg+xml,")).toBe(true);
     expect(mockIcon(NOTES.id)).toBeNull();
+  });
+});
+
+describe("mock app ids", () => {
+  it("gives an app one id however it reports itself, as app_id does", () => {
+    const none: AppGroupChanges = { apps: {}, groups: {} };
+    expect(appId("com.apple.mail", "Mail", none)).toBe("com.apple.mail");
+    expect(appId(" com.apple.Mail ", "Mail", none)).toBe("com.apple.mail");
+    expect(appId("code", "Code", none)).toBe("com.microsoft.vscode");
+    expect(appId("Notes.exe", "Notes", none)).toBe("notes");
+    expect(appId(null, "Visual Studio Code", none)).toBe("visual studio code");
+    expect(appId("", "Notes", none)).toBe("notes");
+    expect(appId(null, " ", none)).toBeNull();
+    const placed = placeApp(
+      none,
+      { id: "Scrivener", name: "Scrivener" },
+      "email"
+    );
+    expect(appId("com.lit.scrivener", "Scrivener", placed)).toBe("scrivener");
   });
 });
