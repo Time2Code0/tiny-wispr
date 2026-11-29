@@ -27,6 +27,7 @@ const NOTICES: [NoticeKind, string][] = [
   ["noMicrophone", "No microphone"],
   ["stillProcessing", "Still processing"],
   ["noModel", "No model"],
+  ["polishTimedOut", "Polish took too long"],
   ["error", "Error"],
 ];
 

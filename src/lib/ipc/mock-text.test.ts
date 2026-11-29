@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { approximatePolish } from "./mock-text";
+import { approximatePolish, modelTimeLimitMs } from "./mock-text";
 
 describe("mock test_polish", () => {
   it.each([
@@ -20,5 +20,17 @@ describe("mock test_polish", () => {
     expect(approximatePolish("um hi", "none", "formal", "writing")).toBe(
       "um hi"
     );
+  });
+});
+
+describe("mock language model time limit", () => {
+  it.each([
+    [0, 20_000],
+    [100, 20_000],
+    [150, 25_000],
+    [200, 30_000],
+    [1100, 120_000],
+  ])("gives %i words %i ms, as the app does", (words, ms) => {
+    expect(modelTimeLimitMs(words)).toBe(ms);
   });
 });
