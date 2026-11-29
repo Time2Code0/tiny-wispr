@@ -3,6 +3,7 @@
 //! so the whole runtime can be driven by fakes in tests.
 
 mod audio;
+pub mod command;
 pub mod desktop;
 pub mod engine;
 pub mod pipeline;
@@ -15,6 +16,7 @@ use std::sync::Arc;
 
 use tw_core::dictation::machine::{Problem, Sound};
 use tw_core::text::AppInfo;
+use tw_core::text::command::CommandRequest;
 use tw_core::text::polish::PolishRequest;
 use tw_core::{DictationState, FocusedField, Settings};
 
@@ -65,7 +67,11 @@ pub trait Polisher: Send + Sync {
     fn active(&self, settings: &Settings) -> bool;
     /// `None` keeps the text as it was.
     fn polish(&self, request: &PolishRequest) -> Option<String>;
-    /// Ends the running `polish` promptly, from another thread.
+    /// The text to put in place of the selection; `None` changes nothing.
+    fn command(&self, _request: &CommandRequest) -> Option<String> {
+        None
+    }
+    /// Ends the running `polish` or `command` promptly, from another thread.
     fn cancel(&self) {}
 }
 

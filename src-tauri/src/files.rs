@@ -293,7 +293,7 @@ impl Job {
                     FileErrorKind::Failed,
                     format!("Couldn't load the voice model: {message}"),
                 ),
-                Problem::NoMicrophone | Problem::MicrophoneDenied => {
+                Problem::NoMicrophone | Problem::MicrophoneDenied | Problem::NoSelection => {
                     FileError::new(FileErrorKind::Failed, "Couldn't load the voice model")
                 }
             })?;

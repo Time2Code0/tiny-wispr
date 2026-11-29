@@ -14,7 +14,8 @@ use std::time::{Duration, Instant as StdInstant};
 use tw_core::dictation::machine::{Event, Instant, Problem, Sound};
 use tw_core::dictation::{NoticeActionKind, NoticeKind};
 use tw_core::history::{HistoryRetention, HistoryStore};
-use tw_core::hotkey::HotkeyAction::{Cancel, HandsFree, PushToTalk};
+use tw_core::hotkey::HotkeyAction::{Cancel, CommandMode, HandsFree, PushToTalk};
+use tw_core::text::command::CommandRequest;
 use tw_core::text::polish::PolishRequest;
 use tw_core::text::{AppInfo, DictionaryEntry, Snippet};
 use tw_core::{CursorContext, DictationPhase, DictationState, Editable, FocusedField, Settings};
@@ -161,6 +162,8 @@ type Answer = Box<dyn Fn(&PolishRequest) -> Option<String> + Send + Sync>;
 struct FakePolisher {
     requests: Mutex<Vec<PolishRequest>>,
     answer: Answer,
+    commands: Mutex<Vec<CommandRequest>>,
+    command_answer: Option<String>,
 }
 
 impl FakePolisher {
@@ -168,11 +171,27 @@ impl FakePolisher {
         Arc::new(Self {
             requests: Mutex::new(Vec::new()),
             answer: Box::new(answer),
+            commands: Mutex::new(Vec::new()),
+            command_answer: None,
+        })
+    }
+
+    /// Answers every Command Mode request with `answer`.
+    fn commands(answer: &str) -> Arc<Self> {
+        Arc::new(Self {
+            requests: Mutex::new(Vec::new()),
+            answer: Box::new(|_| None),
+            commands: Mutex::new(Vec::new()),
+            command_answer: Some(answer.to_owned()),
         })
     }
 
     fn requests(&self) -> Vec<PolishRequest> {
         lock(&self.requests).clone()
+    }
+
+    fn command_requests(&self) -> Vec<CommandRequest> {
+        lock(&self.commands).clone()
     }
 }
 
@@ -185,12 +204,17 @@ impl Polisher for FakePolisher {
         lock(&self.requests).push(request.clone());
         (self.answer)(request)
     }
+
+    fn command(&self, request: &CommandRequest) -> Option<String> {
+        lock(&self.commands).push(request.clone());
+        self.command_answer.clone()
+    }
 }
 
 /// A language model that only answers once told to stop, and then with
 /// `late`: like one whose answer arrives just as Polish is skipped.
 struct SlowPolisher {
-    requests: Mutex<Vec<PolishRequest>>,
+    requests: Mutex<usize>,
     cancelled: Mutex<bool>,
     wake: Condvar,
     late: Option<String>,
@@ -199,7 +223,7 @@ struct SlowPolisher {
 impl SlowPolisher {
     fn new(late: Option<&str>) -> Arc<Self> {
         Arc::new(Self {
-            requests: Mutex::new(Vec::new()),
+            requests: Mutex::new(0),
             cancelled: Mutex::new(false),
             wake: Condvar::new(),
             late: late.map(str::to_owned),
@@ -207,7 +231,16 @@ impl SlowPolisher {
     }
 
     fn requests(&self) -> usize {
-        lock(&self.requests).len()
+        *lock(&self.requests)
+    }
+
+    fn wait_for_cancel(&self) -> Option<String> {
+        let cancelled = lock(&self.cancelled);
+        let _cancelled = self
+            .wake
+            .wait_timeout_while(cancelled, WAIT, |cancelled| !*cancelled)
+            .unwrap();
+        self.late.clone()
     }
 }
 
@@ -216,14 +249,14 @@ impl Polisher for SlowPolisher {
         true
     }
 
-    fn polish(&self, request: &PolishRequest) -> Option<String> {
-        lock(&self.requests).push(request.clone());
-        let cancelled = lock(&self.cancelled);
-        let _cancelled = self
-            .wake
-            .wait_timeout_while(cancelled, WAIT, |cancelled| !*cancelled)
-            .unwrap();
-        self.late.clone()
+    fn polish(&self, _request: &PolishRequest) -> Option<String> {
+        *lock(&self.requests) += 1;
+        self.wait_for_cancel()
+    }
+
+    fn command(&self, _request: &CommandRequest) -> Option<String> {
+        *lock(&self.requests) += 1;
+        self.wait_for_cancel()
     }
 
     fn cancel(&self) {
@@ -1121,4 +1154,146 @@ fn fixture(text: &str) -> Option<Vec<f32>> {
         }
     }
     Some(tw_audio::wav::read(&out).ok()?.samples)
+}
+
+const SELECTED: &str = "I wanted to let you know that I won't be able to make it on Thursday.";
+
+/// A Command Mode harness whose focused field has `SELECTED` selected.
+fn command_mode(instruction: &'static str, polisher: Arc<dyn Polisher>) -> Harness {
+    let h = Harness::new(Setup {
+        text: instruction,
+        polisher: Some(polisher),
+        ..Setup::default()
+    });
+    *lock(&h.desktop.focused) = FocusedField {
+        editable: Editable::Yes,
+        around: Some(CursorContext::new("Hi Amelia, ", SELECTED, " Best")),
+    };
+    h
+}
+
+impl Harness {
+    /// The Command Mode shortcut held long enough, then released.
+    fn command(&mut self) {
+        self.send(Event::HotkeyPressed(CommandMode));
+        self.listening();
+        self.advance(1_200);
+        self.send(Event::HotkeyReleased(CommandMode));
+    }
+
+    fn editing(&mut self) {
+        self.command();
+        self.pump_until("editing", |h| {
+            h.view().stage == Some(tw_core::dictation::ProcessingStage::Editing)
+        });
+    }
+
+    /// Waits until no pipeline is left running.
+    fn settle(&mut self) {
+        self.pump_until("the pipeline to end", |h| h.runtime.running.is_empty());
+    }
+}
+
+#[test]
+fn command_mode_replaces_the_selection_with_the_models_answer() {
+    let model = FakePolisher::commands("Sorry, I can't make Thursday.");
+    let mut h = command_mode(" Make this shorter.", model.clone());
+    h.data
+        .dictionary
+        .update(|words| words.push(word("Amelia", None)))
+        .unwrap();
+    let file = h.data.paths.instructions_dir.join("user.md");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "British spelling.").unwrap();
+
+    h.command();
+    assert_eq!(h.view().mode, Some(tw_core::DictationMode::Command));
+    h.pump_until("insertion", |h| !h.inserted().is_empty());
+    h.pump_until("idle", |h| h.phase() == DictationPhase::Idle);
+
+    assert_eq!(h.inserted(), vec!["Sorry, I can't make Thursday."]);
+    let requests = model.command_requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].instruction, "Make this shorter.");
+    assert_eq!(requests[0].selection, SELECTED);
+    assert_eq!(requests[0].vocabulary, vec!["Amelia"]);
+    assert_eq!(requests[0].instructions.user, "British spelling.");
+    assert!(model.requests().is_empty(), "no Polish");
+    assert!(
+        h.data.history.get().entries().is_empty(),
+        "no history entry"
+    );
+    assert_eq!(
+        lock(&h.runtime.shared.last_text).as_deref(),
+        Some("Sorry, I can't make Thursday.")
+    );
+}
+
+#[test]
+fn the_frontmost_apps_group_style_reaches_the_command() {
+    let model = FakePolisher::commands("Done.");
+    let mut h = command_mode(" Make this more formal.", model.clone());
+    *lock(&h.desktop.frontmost) = Some(AppInfo {
+        id: Some("com.apple.mail".into()),
+        name: "Mail".into(),
+    });
+    h.command();
+    h.pump_until("insertion", |h| !h.inserted().is_empty());
+    assert_eq!(
+        model.command_requests()[0].group_type,
+        tw_core::GroupType::Email
+    );
+}
+
+#[test]
+fn esc_while_editing_leaves_the_selection_unchanged() {
+    let model = SlowPolisher::new(Some("Too late."));
+    let mut h = command_mode(" Make this shorter.", model.clone());
+    h.editing();
+    h.send(Event::HotkeyPressed(Cancel));
+    assert_eq!(h.notice(), Some(NoticeKind::Cancelled));
+    h.settle();
+    assert!(h.inserted().is_empty());
+    assert_eq!(h.notice(), Some(NoticeKind::Cancelled));
+    assert!(h.runtime.kept.is_empty(), "nothing kept for Undo");
+}
+
+#[test]
+fn a_command_that_runs_out_of_time_changes_nothing() {
+    let model = SlowPolisher::new(Some("Too late."));
+    let mut h = command_mode(" Make this shorter.", model.clone());
+    h.editing();
+    h.advance(19_999);
+    assert_eq!(h.phase(), DictationPhase::Processing);
+    h.advance(1);
+    assert_eq!(h.notice(), Some(NoticeKind::CommandTimedOut));
+    h.settle();
+    assert!(h.inserted().is_empty());
+    assert_eq!(model.requests(), 1);
+}
+
+#[test]
+fn without_a_language_model_command_mode_only_shows_the_notice() {
+    let mut h = Harness::new(Setup::default());
+    h.send(Event::HotkeyPressed(CommandMode));
+    assert_eq!(h.notice(), Some(NoticeKind::CommandNeedsModel));
+    assert_eq!(h.phase(), DictationPhase::Notice);
+    assert!(h.runtime.capturing.is_none(), "the microphone stays off");
+    let phases: Vec<_> = lock(&h.sink.states).iter().map(|s| s.phase).collect();
+    assert_eq!(phases, vec![DictationPhase::Notice]);
+}
+
+#[test]
+fn with_no_selection_command_mode_changes_nothing() {
+    for around in [None, Some(CursorContext::new("Hi Amelia", "", ""))] {
+        let model = FakePolisher::commands("Wrong.");
+        let mut h = command_mode(" Make this shorter.", model.clone());
+        lock(&h.desktop.focused).around = around;
+        h.command();
+        h.pump_until("idle", |h| h.phase() != DictationPhase::Processing);
+        let notice = h.view().notice.expect("a notice");
+        assert_eq!(notice.text, "Select the text to change first");
+        assert!(model.command_requests().is_empty());
+        assert!(h.inserted().is_empty());
+    }
 }
