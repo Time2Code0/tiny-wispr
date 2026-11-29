@@ -94,6 +94,21 @@ export async function pickModelFile(kind: ModelKind): Promise<string | null> {
     title: "Import a model file",
   });
 }
+/**
+ * Opens the system folder picker for a skill folder; `null` when the person
+ * cancels. The browser mock has no picker and returns a sample folder.
+ */
+export async function pickSkillFolder(): Promise<string | null> {
+  if (!isTauri) {
+    return "/Users/amelia/team-skills";
+  }
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  return open({
+    directory: true,
+    multiple: false,
+    title: "Add a skill folder",
+  });
+}
 export const getHardwareInfo = () =>
   backend.invoke("get_hardware_info", undefined);
 export const getRecommendation = () =>

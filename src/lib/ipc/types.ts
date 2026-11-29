@@ -198,6 +198,8 @@ export interface Settings {
   checkForUpdates: boolean;
   cleanupLevel: CleanupLevel;
   dictationMode: DictationMode;
+  /** Folders added to the skill folders, as absolute paths. */
+  extraSkillFolders: string[];
   historyRetention: HistoryRetention;
   insertionMethod: InsertionMethod;
   languages: Languages;

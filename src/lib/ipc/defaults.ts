@@ -9,6 +9,7 @@ export function defaultSettings(platform: Platform): Settings {
     checkForUpdates: false,
     cleanupLevel: "light",
     dictationMode: "hold",
+    extraSkillFolders: [],
     historyRetention: "forever",
     insertionMethod: "paste",
     languages: { autoDetect: true, selected: ["en"] },
@@ -36,6 +37,11 @@ export function applyPatch(settings: Settings, patch: SettingsPatch): Settings {
     if (value !== undefined) {
       Object.assign(next, { [key]: value });
     }
+  }
+  if (patch.extraSkillFolders) {
+    // Mirrors `Settings::apply`: trimmed, without blanks or repeats.
+    const folders = patch.extraSkillFolders.map((f) => f.trim());
+    next.extraSkillFolders = [...new Set(folders.filter((f) => f !== ""))];
   }
   return next;
 }
