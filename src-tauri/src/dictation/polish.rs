@@ -78,6 +78,10 @@ impl Polisher for LlmPolish {
             }
         }
     }
+
+    fn cancel(&self) {
+        self.polisher.cancel();
+    }
 }
 
 /// The worker ships next to the app binary: Tauri places the bundled

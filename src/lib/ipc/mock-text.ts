@@ -5,6 +5,15 @@ const TERMINAL = /[.!?…]$/;
 const FINAL_PERIOD = /\.$/;
 
 /**
+ * How long the language model may take on `words` words: 20 seconds, plus
+ * 10 seconds for every 100 words beyond the first 100. Mirrors
+ * `model_time_limit_ms` in `tw-core`.
+ */
+export function modelTimeLimitMs(words: number): number {
+  return 20_000 + Math.max(0, words - 100) * 100;
+}
+
+/**
  * A rough stand-in for the rule-based pipeline behind `test_polish`: it
  * capitalises and sets the final punctuation by style, so the Style page's
  * example changes in the browser. The app does much more.

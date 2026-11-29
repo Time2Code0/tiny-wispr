@@ -22,6 +22,10 @@
 //!                     Undo ──────────────────────►└─────────────────────────────────┘
 //! ```
 //!
+//! While polishing, Esc / ✕ skips Polish instead of cancelling: the text from
+//! before Polish is pasted. Polish running out of time does the same and adds
+//! a notice.
+//!
 //! Notices sit on top of any phase: in Idle they are the whole picture, while
 //! listening or processing they show above the pill. A new dictation always
 //! replaces the current notice.
@@ -32,7 +36,7 @@ use crate::text::AppInfo;
 use super::{
     DOUBLE_TAP_MS, DictationMode, DictationPhase, DictationState, FOREIGN_SHORTCUT_WINDOW_MS,
     MIN_HOLD_MS, Notice, NoticeAction, NoticeActionKind, NoticeKind, ProcessingStage,
-    SESSION_LIMIT_MS, SESSION_WARN_MS,
+    SESSION_LIMIT_MS, SESSION_WARN_MS, model_time_limit_ms,
 };
 
 /// Milliseconds on a monotonic clock owned by the caller.
@@ -50,6 +54,8 @@ pub enum TimerId {
     SessionWarning(JobId),
     /// [`SESSION_LIMIT_MS`] after the session started.
     SessionLimit(JobId),
+    /// Polish of this job ran out of time ([`model_time_limit_ms`]).
+    PolishLimit(JobId),
     /// Hides the notice with this id.
     NoticeDismiss(u64),
 }
@@ -118,9 +124,11 @@ pub enum Event {
     CaptureLost {
         job: JobId,
     },
-    /// The language model started polishing the transcript.
+    /// The language model started polishing the transcript, `words` words
+    /// long in all.
     PolishStarted {
         job: JobId,
+        words: u32,
     },
     /// The pipeline finished: transcription, formatting, polish, dictionary,
     /// snippets and style.
@@ -172,6 +180,12 @@ pub enum Effect {
     },
     /// Abort the pipeline for this job and keep its audio for Undo.
     CancelProcessing {
+        job: JobId,
+    },
+    /// Stop waiting for the language model on this job: every part it hasn't
+    /// answered yet keeps the text from before Polish. A late answer is
+    /// ignored. The job still ends with `Processed`.
+    SkipPolish {
         job: JobId,
     },
     /// Run the audio kept under `kept` through the pipeline as `job`.
@@ -256,6 +270,15 @@ struct Job {
     stage: ProcessingStage,
     recorded_ms: u64,
     told_busy: bool,
+    skipped: Option<Skip>,
+}
+
+/// Why Polish was skipped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Skip {
+    /// `Esc` or ✕ while polishing.
+    Asked,
+    TimedOut,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -416,10 +439,16 @@ impl Step {
                     self.finish(session);
                 }
             }
-            Event::PolishStarted { job } => {
-                if let Some(mut current) = self.job(job) {
+            Event::PolishStarted { job, words } => {
+                if let Some(mut current) = self.job(job)
+                    && current.stage == ProcessingStage::Transcribing
+                {
                     current.stage = ProcessingStage::Polishing;
                     self.state.phase = Phase::Processing(current);
+                    self.effects.push(Effect::StartTimer {
+                        id: TimerId::PolishLimit(job),
+                        after_ms: model_time_limit_ms(words),
+                    });
                 }
             }
             Event::Processed { job, outcome } => {
@@ -581,6 +610,11 @@ impl Step {
                     self.finish(session);
                 }
             }
+            TimerId::PolishLimit(job) => {
+                if let Some(current) = self.job(job) {
+                    self.skip_polish(current, Skip::TimedOut);
+                }
+            }
             TimerId::NoticeDismiss(id) => {
                 if self
                     .state
@@ -653,6 +687,7 @@ impl Step {
             stage: ProcessingStage::Transcribing,
             recorded_ms: self.now.saturating_sub(session.started_at),
             told_busy: false,
+            skipped: None,
         });
     }
 
@@ -666,9 +701,28 @@ impl Step {
         self.state.phase = Phase::Idle;
     }
 
-    /// Esc or ✕: drop the dictation but keep its audio for Undo.
+    /// Stops waiting for the language model, once per job.
+    fn skip_polish(&mut self, mut job: Job, why: Skip) {
+        if job.stage != ProcessingStage::Polishing || job.skipped.is_some() {
+            return;
+        }
+        job.skipped = Some(why);
+        self.state.phase = Phase::Processing(job);
+        if why == Skip::Asked {
+            self.effects
+                .push(Effect::CancelTimer(TimerId::PolishLimit(job.id)));
+        }
+        self.effects.push(Effect::SkipPolish { job: job.id });
+    }
+
+    /// Esc or ✕: drop the dictation but keep its audio for Undo. While
+    /// polishing, paste the text from before Polish instead.
     fn cancel(&mut self) {
         let undo = match self.state.phase {
+            Phase::Processing(job) if job.stage == ProcessingStage::Polishing => {
+                self.skip_polish(job, Skip::Asked);
+                return;
+            }
             Phase::Idle => return,
             Phase::Listening(session) => {
                 self.end_session(session);
@@ -735,6 +789,7 @@ impl Step {
             stage: ProcessingStage::Transcribing,
             recorded_ms: recording.recorded_ms,
             told_busy: false,
+            skipped: None,
         });
     }
 
@@ -761,6 +816,10 @@ impl Step {
     fn processed(&mut self, job: Job, outcome: Outcome) {
         self.state.phase = Phase::Idle;
         self.clear_notice();
+        if job.stage == ProcessingStage::Polishing && job.skipped.is_none() {
+            self.effects
+                .push(Effect::CancelTimer(TimerId::PolishLimit(job.id)));
+        }
         match outcome {
             Outcome::Transcript(transcript) if transcript.text.trim().is_empty() => {
                 self.show_no_speech();
@@ -776,6 +835,14 @@ impl Step {
                     transcript,
                     duration_ms: job.recorded_ms,
                 });
+                if job.skipped == Some(Skip::TimedOut) {
+                    self.set_notice(
+                        NoticeKind::PolishTimedOut,
+                        "Polish took too long. Pasted without it.".to_owned(),
+                        None,
+                        None,
+                    );
+                }
             }
             Outcome::NoSpeech => self.show_no_speech(),
             Outcome::Failed(problem) => self.show_problem(problem),
@@ -894,7 +961,10 @@ impl Step {
 pub fn notice_duration_ms(kind: NoticeKind) -> u64 {
     match kind {
         NoticeKind::NoSpeech | NoticeKind::StillProcessing => 2_500,
-        NoticeKind::NoMicrophone | NoticeKind::TimeLimitWarning | NoticeKind::Error => 5_000,
+        NoticeKind::NoMicrophone
+        | NoticeKind::TimeLimitWarning
+        | NoticeKind::PolishTimedOut
+        | NoticeKind::Error => 5_000,
         NoticeKind::Cancelled => 6_000,
         NoticeKind::PasteFailed | NoticeKind::NoModel => 8_000,
     }
@@ -1039,7 +1109,7 @@ mod tests {
         );
         assert!(effects.contains(&Effect::Emit(view)));
 
-        m.send(2_000, Event::PolishStarted { job: 1 });
+        m.send(2_000, Event::PolishStarted { job: 1, words: 2 });
         assert_eq!(m.view(2_000).stage, Some(ProcessingStage::Polishing));
 
         let effects = m.send(
@@ -1419,6 +1489,104 @@ mod tests {
         assert_eq!(m.view(2_100).phase, DictationPhase::Processing);
     }
 
+    fn polishing(m: &mut Machine, words: u32) -> (JobId, Vec<Effect>) {
+        let job = m.hold(0);
+        m.release(1_000, PushToTalk);
+        let effects = m.send(1_200, Event::PolishStarted { job, words });
+        assert_eq!(m.view(1_200).stage, Some(ProcessingStage::Polishing));
+        (job, effects)
+    }
+
+    #[test]
+    fn esc_while_polishing_pastes_the_text_from_before_polish() {
+        for cancel in [Event::HotkeyPressed(Cancel), Event::CancelRequested] {
+            let mut m = Machine::new();
+            let (job, _) = polishing(&mut m, 10);
+            let effects = m.send(1_500, cancel);
+            assert!(effects.contains(&Effect::SkipPolish { job }));
+            assert!(!effects.contains(&Effect::CancelProcessing { job }));
+            assert_eq!(m.view(1_500).phase, DictationPhase::Processing);
+            assert_eq!(m.notice(), None);
+            assert_eq!(m.press(1_600, Cancel), [], "skipped once");
+
+            let effects = m.send(
+                1_700,
+                Event::Processed {
+                    job,
+                    outcome: transcript("Before polish."),
+                },
+            );
+            assert!(effects.contains(&Effect::Insert {
+                job,
+                text: "Before polish.".to_owned()
+            }));
+            assert_eq!(m.notice(), None);
+        }
+    }
+
+    #[test]
+    fn esc_while_speaking_still_cancels_with_undo() {
+        let mut m = Machine::new();
+        let job = m.hold(0);
+        let effects = m.press(800, Cancel);
+        assert!(effects.contains(&Effect::CancelCapture {
+            job,
+            keep_for_undo: true
+        }));
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::SkipPolish { .. }))
+        );
+        assert_eq!(m.notice_kind(), Some(NoticeKind::Cancelled));
+        assert_eq!(m.notice_action(), Some(NoticeActionKind::Undo));
+    }
+
+    #[test]
+    fn polish_that_runs_out_of_time_is_pasted_without_it_with_a_notice() {
+        let mut m = Machine::new();
+        let (job, effects) = polishing(&mut m, 150);
+        assert!(effects.contains(&Effect::StartTimer {
+            id: TimerId::PolishLimit(job),
+            after_ms: 25_000
+        }));
+        let effects = m.send(26_200, Event::TimerFired(TimerId::PolishLimit(job)));
+        assert_eq!(effects, [Effect::SkipPolish { job }]);
+        assert_eq!(m.press(26_300, Cancel), [], "already skipped");
+
+        let effects = m.send(
+            26_400,
+            Event::Processed {
+                job,
+                outcome: transcript("Before polish."),
+            },
+        );
+        assert!(inserts(&effects));
+        let notice = m.notice().expect("a notice");
+        assert_eq!(notice.kind, NoticeKind::PolishTimedOut);
+        assert_eq!(notice.text, "Polish took too long. Pasted without it.");
+        assert_eq!(notice.action, None);
+    }
+
+    #[test]
+    fn polish_that_finishes_in_time_stops_its_time_limit() {
+        let mut m = Machine::new();
+        let (job, _) = polishing(&mut m, 10);
+        let effects = m.send(
+            3_000,
+            Event::Processed {
+                job,
+                outcome: transcript("Polished."),
+            },
+        );
+        assert!(effects.contains(&Effect::CancelTimer(TimerId::PolishLimit(job))));
+        assert_eq!(m.notice(), None);
+        assert_eq!(
+            m.send(21_200, Event::TimerFired(TimerId::PolishLimit(job))),
+            []
+        );
+    }
+
     #[test]
     fn cancel_before_the_microphone_opened_is_silent() {
         let mut m = Machine::new();
@@ -1731,7 +1899,7 @@ mod tests {
                 job: old,
                 problem: Problem::NoMicrophone,
             },
-            Event::PolishStarted { job: old },
+            Event::PolishStarted { job: old, words: 2 },
             Event::Processed {
                 job: old,
                 outcome: transcript("Old."),
@@ -1743,6 +1911,7 @@ mod tests {
             Event::TimerFired(TimerId::SecondTap(old)),
             Event::TimerFired(TimerId::SessionWarning(old)),
             Event::TimerFired(TimerId::SessionLimit(old)),
+            Event::TimerFired(TimerId::PolishLimit(old)),
         ];
         for event in stale {
             assert_eq!(m.send(2_000, event.clone()), [], "{event:?}");
@@ -1820,7 +1989,7 @@ mod tests {
                 0 => Event::CaptureStarted { job },
                 1 => Event::CaptureFailed { job, problem },
                 2 => Event::CaptureLost { job },
-                _ => Event::PolishStarted { job },
+                _ => Event::PolishStarted { job, words: 2 },
             },
             _ => match rng.below(3) {
                 0 => Event::InsertFailed {

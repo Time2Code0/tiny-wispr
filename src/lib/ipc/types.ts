@@ -228,6 +228,7 @@ export type NoticeKind =
   | "stillProcessing"
   | "noModel"
   | "timeLimitWarning"
+  | "polishTimedOut"
   | "error";
 
 export type NoticeActionKind =

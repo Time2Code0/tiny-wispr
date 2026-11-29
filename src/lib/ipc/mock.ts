@@ -61,7 +61,7 @@ import {
 } from "./mock-groups";
 import { validateHotkey } from "./mock-hotkey";
 import { createInstructionsFiles } from "./mock-instructions";
-import { approximatePolish } from "./mock-text";
+import { approximatePolish, modelTimeLimitMs } from "./mock-text";
 import { createMockUpdates, type MockUpdateOutcome } from "./mock-updates";
 
 /**
@@ -143,6 +143,11 @@ export interface MockControls {
   ) => void;
   /** Changes settings as `update_settings` would. */
   settings: (patch: SettingsPatch) => void;
+  /**
+   * Makes Polish never answer, so it runs out of time (20 seconds for a
+   * short dictation) unless `Esc` or ✕ skips it. Needs a language model.
+   */
+  slowPolish: (slow: boolean) => void;
   /** Current mock state, for inspection. */
   readonly state: unknown;
   /** Jumps the updater to a state, e.g. `"ready"`, with a sample release. */
@@ -831,6 +836,8 @@ export function createMockBackend(): Backend {
     micTest: false,
     notice: null as ReturnType<typeof setTimeout> | null,
     phase: null as ReturnType<typeof setTimeout> | null,
+    skipPolish: null as null | (() => void),
+    slowPolish: false as boolean,
     startedAt: 0,
   };
 
@@ -896,6 +903,7 @@ export function createMockBackend(): Backend {
   }
 
   function clearPhaseTimers() {
+    timers.skipPolish = null;
     for (const key of ["phase", "notice"] as const) {
       const timer = timers[key];
       if (timer) {
@@ -945,6 +953,12 @@ export function createMockBackend(): Backend {
         };
       case "timeLimitWarning":
         return { action: null, kind, text: "Dictation stops in 1 minute" };
+      case "polishTimedOut":
+        return {
+          action: null,
+          kind,
+          text: "Polish took too long. Pasted without it.",
+        };
       default:
         return { action: null, kind, text: "Something went wrong" };
     }
@@ -991,11 +1005,14 @@ export function createMockBackend(): Backend {
     const durationMs = Math.max(1000, Date.now() - timers.startedAt);
     setDictation({ mode, phase: "processing", stage: "transcribing" });
     const polish = Boolean(state.settings.llmModel);
-    const complete = () => {
-      const index = state.history.length % SAMPLE_TRANSCRIPTS.length;
-      const [raw, final] = SAMPLE_TRANSCRIPTS[index] ?? ["", ""];
+    const index = state.history.length % SAMPLE_TRANSCRIPTS.length;
+    const [raw, final] = SAMPLE_TRANSCRIPTS[index] ?? ["", ""];
+    // Skipped Polish pastes the text from before it, here the raw sample.
+    const complete = (polished = true) => {
+      timers.skipPolish = null;
       const app = SAMPLE_APPS[index % SAMPLE_APPS.length] ?? SAMPLE_APPS[0];
-      const text = state.settings.cleanupLevel === "none" ? raw : final;
+      const text =
+        state.settings.cleanupLevel === "none" || !polished ? raw : final;
       const entry: HistoryEntry = {
         app: { ...app },
         createdAt: Date.now(),
@@ -1015,7 +1032,21 @@ export function createMockBackend(): Backend {
         return;
       }
       setDictation({ mode, phase: "processing", stage: "polishing" });
-      timers.phase = setTimeout(complete, POLISH_MS);
+      timers.skipPolish = () => {
+        clearPhaseTimers();
+        complete(false);
+      };
+      if (!timers.slowPolish) {
+        timers.phase = setTimeout(complete, POLISH_MS);
+        return;
+      }
+      timers.phase = setTimeout(
+        () => {
+          complete(false);
+          showNotice("polishTimedOut");
+        },
+        modelTimeLimitMs(countWords(raw))
+      );
     }, TRANSCRIBE_MS);
   }
 
@@ -1180,6 +1211,8 @@ export function createMockBackend(): Backend {
     cancel_dictation: () => {
       if (state.dictation.phase === "listening") {
         showNotice("cancelled");
+      } else if (state.dictation.stage === "polishing") {
+        timers.skipPolish?.();
       }
       return null;
     },
@@ -1597,6 +1630,9 @@ export function createMockBackend(): Backend {
     },
     settings(patch) {
       setSettings(applyPatch(state.settings, patch));
+    },
+    slowPolish(slow) {
+      timers.slowPolish = slow;
     },
     get state() {
       return state;

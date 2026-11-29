@@ -356,7 +356,7 @@ impl Job {
         let count = paragraphs.len();
         for (i, raw) in paragraphs.iter().enumerate() {
             self.wait_for_dictation()?;
-            let polish_started = || {
+            let polish_started = |_words| {
                 self.report(FileStage::Polishing, |p| {
                     p.fraction = Some(i as f32 / count as f32);
                     p.duration_ms = Some(duration_ms);
@@ -367,9 +367,12 @@ impl Job {
                 &settings,
                 &ctx,
                 raw,
-                vocabulary.clone(),
-                instructions.clone(),
+                pipeline::PolishContext {
+                    vocabulary: vocabulary.clone(),
+                    instructions: instructions.clone(),
+                },
                 &polish_started,
+                &AtomicBool::new(false),
             );
             texts.push(text);
             fixes += paragraph_fixes;

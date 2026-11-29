@@ -41,6 +41,10 @@ Right-click the idle pill for **Hide for 1 hour**, **Change microphone** and **S
 
 Press `Esc`, or the pill's cancel button, to throw away what you said. The pill shows **Dictation cancelled** with an **Undo** button for a few seconds. Undo transcribes the discarded audio and pastes it, as if you had finished normally.
 
+While the pill says **Polishing**, `Esc` doesn't throw anything away: it stops waiting for the language model and pastes your text right away, cleaned up by the fixed rules instead.
+
+Polish has a time limit of 20 seconds, plus 10 seconds for every 100 words beyond the first 100, so a long dictation on a slow computer still gets polished. If the language model takes longer, your text is pasted without Polish and the pill says so.
+
 Some things cancel silently:
 
 - A press shorter than half a second. A single quick tap does nothing, which also leaves room for a double-tap.
@@ -54,6 +58,7 @@ Some things cancel silently:
 | Didn't catch that | No speech was detected, so nothing was pasted. |
 | No microphone found | Plug one in, or pick one in Settings. |
 | Still processing your last dictation | Wait a moment: presses are ignored until the last dictation is done. |
+| Polish took too long. Pasted without it. | The language model ran out of time, so your text was pasted cleaned up by the fixed rules only. |
 | Couldn't paste. Press ⌃⌘V to paste it | The text couldn't be inserted. Your paste-last shortcut puts it in. |
 | Download a voice model to start · Open settings | No voice model is installed. |
 | The 19-minute warning | A session stops at 20 minutes. What you said is transcribed, not lost. |

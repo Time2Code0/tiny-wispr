@@ -15,6 +15,13 @@ pub const FOREIGN_SHORTCUT_WINDOW_MS: u64 = 1_000;
 pub const SESSION_WARN_MS: u64 = 19 * 60 * 1_000;
 pub const SESSION_LIMIT_MS: u64 = 20 * 60 * 1_000;
 
+/// How long the language model may take on `words` words, for Polish and
+/// Command Mode alike: 20 seconds, plus 10 seconds for every 100 words beyond
+/// the first 100.
+pub fn model_time_limit_ms(words: u32) -> u64 {
+    20_000 + u64::from(words.saturating_sub(100)) * 100
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DictationPhase {
@@ -52,6 +59,8 @@ pub enum NoticeKind {
     StillProcessing,
     NoModel,
     TimeLimitWarning,
+    /// Polish ran out of time, so the text from before it was pasted.
+    PolishTimedOut,
     Error,
 }
 
@@ -109,6 +118,21 @@ impl DictationState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_model_gets_20_seconds_plus_10_for_every_100_words_beyond_100() {
+        let cases = [
+            (0, 20_000),
+            (100, 20_000),
+            (101, 20_100),
+            (150, 25_000),
+            (200, 30_000),
+            (1_100, 120_000),
+        ];
+        for (words, ms) in cases {
+            assert_eq!(model_time_limit_ms(words), ms, "{words} words");
+        }
+    }
 
     #[test]
     fn idle_serialises_with_nulls() {

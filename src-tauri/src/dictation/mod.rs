@@ -62,6 +62,8 @@ pub trait Polisher: Send + Sync {
     fn active(&self, settings: &Settings) -> bool;
     /// `None` keeps the text as it was.
     fn polish(&self, request: &PolishRequest) -> Option<String>;
+    /// Ends the running `polish` promptly, from another thread.
+    fn cancel(&self) {}
 }
 
 /// Polish is off: used where no language model can run.
