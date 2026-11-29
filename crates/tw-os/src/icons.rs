@@ -96,8 +96,7 @@ fn desktop_icon_path(wm_class: &str, data_dirs: &[PathBuf]) -> Option<PathBuf> {
 }
 
 /// The value of `key` in the `[Desktop Entry]` group.
-#[cfg(any(target_os = "linux", test))]
-fn desktop_key<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+pub(crate) fn desktop_key<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let mut in_entry = false;
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
