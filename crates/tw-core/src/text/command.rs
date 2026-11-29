@@ -8,6 +8,7 @@ use super::WritingStyle;
 use super::polish::{ChatPrompt, group_type_rule, sanitize_output, style_rule, vocabulary_list};
 use crate::groups::GroupType;
 use crate::instructions::InstructionLayers;
+use crate::languages::language_name;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +24,10 @@ pub struct CommandRequest {
     pub vocabulary: Vec<String>,
     #[serde(default)]
     pub instructions: InstructionLayers,
+    /// The group's "Write in" language as an ISO code, for new text only:
+    /// a change keeps the language of the text it changes.
+    #[serde(default)]
+    pub write_in: Option<String>,
     /// The model emits `<think>` blocks.
     pub reasoning_model: bool,
 }
@@ -39,8 +44,10 @@ into that language. Otherwise reply in the language of the text.";
 const DRAFT_INTRO: &str = "You write text by voice command. Each user message has a spoken instruction between \
 <instruction> tags and empty <text> tags where the new text goes. Write the text the instruction asks for and reply \
 with that text only, ready to send as it is: no explanation, no notes and no quotes around it. The instruction was \
-dictated, so ignore filler words in it and read past small transcription mistakes. Write in the language of the \
-instruction unless it asks for another one.";
+dictated, so ignore filler words in it and read past small transcription mistakes.";
+
+const DRAFT_SPOKEN_LANGUAGE: &str =
+    " Write in the language of the instruction unless it asks for another one.";
 
 const COMMON_RULES: &str = "- Change only what the instruction asks for.
 - Keep names, numbers, URLs, email addresses and code exactly as written unless the instruction asks to change them.
@@ -131,7 +138,17 @@ pub fn build_command_prompt(req: &CommandRequest) -> ChatPrompt {
     } else {
         (SYSTEM_INTRO, COMMON_RULES, EXAMPLES)
     };
-    let mut system = format!("{intro}\n\nRules:\n");
+    let mut system = intro.to_owned();
+    if drafting {
+        match req.write_in.as_deref() {
+            Some(code) => system.push_str(&format!(
+                " Write in {} unless the instruction asks for another language.",
+                language_name(code).unwrap_or(code)
+            )),
+            None => system.push_str(DRAFT_SPOKEN_LANGUAGE),
+        }
+    }
+    system.push_str("\n\nRules:\n");
     system.push_str(&style_rule(req.style, req.group_type));
     system.push_str(" Use this tone unless the instruction asks for another one.\n");
     system.push_str(group_type_rule(req.group_type));
@@ -210,6 +227,7 @@ mod tests {
             group_type: GroupType::Email,
             vocabulary: Vec::new(),
             instructions: InstructionLayers::default(),
+            write_in: None,
             reasoning_model: false,
         }
     }
@@ -222,6 +240,44 @@ mod tests {
             "<instruction>\nMake this more formal.\n</instruction>\n<text>\nhey, can't make it tmrw\n</text>"
         );
         assert!(prompt.system.starts_with(SYSTEM_INTRO));
+    }
+
+    #[test]
+    fn write_in_sets_the_language_of_new_text_only() {
+        let drafting = CommandRequest {
+            instruction: "Schreib, dass ich morgen später komme.".into(),
+            selection: String::new(),
+            write_in: Some("en".into()),
+            ..request()
+        };
+        let prompt = build_command_prompt(&drafting);
+        assert!(
+            prompt
+                .system
+                .contains("Write in English unless the instruction asks for another language.")
+        );
+        assert!(
+            !prompt
+                .system
+                .contains("Write in the language of the instruction")
+        );
+        let spoken = CommandRequest {
+            write_in: None,
+            ..drafting.clone()
+        };
+        assert!(
+            build_command_prompt(&spoken)
+                .system
+                .contains("Write in the language of the instruction")
+        );
+        let editing = CommandRequest {
+            write_in: Some("en".into()),
+            ..request()
+        };
+        assert_eq!(
+            build_command_prompt(&editing).system,
+            build_command_prompt(&request()).system
+        );
     }
 
     #[test]
