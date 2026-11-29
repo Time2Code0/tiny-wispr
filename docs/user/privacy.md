@@ -69,6 +69,10 @@ On macOS this uses the Accessibility permission you already gave for pasting; wi
 
 In a Developer group (Developer tools by default) with **Use project file names** on, Tiny Wispr finds the project folder the terminal or code editor in front is working in, and reads the names of its files, never what's in them. It reads the working directories of the app's own processes, the editor's list of open folders, and, when Accessibility is already granted, the title of the focused window. It lists the files with `git ls-files` (tracked files and new ones that aren't ignored), or without Git by walking the folder, skipping hidden folders and folders like `node_modules` and `target`, up to 20,000 names. The names stay in memory, are read again after 30 seconds when you dictate, and are never saved or sent anywhere. Turn it off per group on the Style page.
 
+## Skill folders
+
+In a Developer group, Tiny Wispr reads the names of your skills and commands: the folder and `.md` file names in `~/.claude/skills`, `~/.claude/commands`, `~/.agents/skills`, the skill folders you added in Settings, the project's `.claude/skills` and `.claude/commands` (only with **Use project file names** on), and those of installed Claude Code plugins, which it finds in Claude Code's list of installed plugins (`~/.claude/plugins/installed_plugins.json`). From a skill's `SKILL.md` it reads only the `name:` line at the top, never the rest. The names stay in memory, are read again after 30 seconds when you dictate, and are never saved or sent anywhere.
+
 ## The frontmost app
 
 The app also reads the name of the frontmost app, which needs no permission, to choose a writing style. That name is saved in your history entry.

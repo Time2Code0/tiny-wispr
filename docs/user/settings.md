@@ -43,6 +43,10 @@ By default Whisper detects the language of every dictation. Turn auto-detect off
 | Show in Dock | On | macOS only. When off, Tiny Wispr lives in the menu bar. |
 | Theme | System | System, Light or Dark. The pill is always dark. |
 
+### Skill folders
+
+Folders with your own skills, added with **Add folder…** and removed with the bin next to each one. In Developer groups, their skill names are spelled exactly, along with those in `~/.claude/skills`, `~/.agents/skills`, installed plugins and the project (see [Skill names](text-and-style.md#skill-names)). Only folder and file names are read. Empty by default.
+
 ### Inserting text
 
 How your words get into the app:
