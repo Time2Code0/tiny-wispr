@@ -44,7 +44,7 @@ This is the order decided in [ADR 0001](../adr/0001-language-model-polish-order.
 
 ## Polish and its fallback
 
-`pipeline::prepare(raw, ctx)` returns a `Prepared`. Its `requests(base)` gives one `PolishRequest` per part, each a copy of `base` (level, Style, Group type, dictionary words) with the part's text and placeholders. It is empty when the dictation skips Polish: Cleanup level None, one or two words, or a dictation that is only a Snippet trigger. Text that already reads cleanly is polished like any other.
+`pipeline::prepare(raw, ctx)` returns a `Prepared`. Its `requests(base)` gives one `PolishRequest` per part, each a copy of `base` (level, Style, Group type, dictionary words, the text around the cursor) with the part's text and placeholders. It is empty when the dictation skips Polish: Cleanup level None, one or two words, or a dictation that is only a Snippet trigger. Text that already reads cleanly is polished like any other.
 
 Parts come from `split_for_polish`: the text is cut at sentence ends into pieces of about `CHUNK_WORDS` (50), because small models copy a long input unchanged instead of editing it, and between words after `MAX_PART_WORDS` (200) when there is no sentence end. There is no upper limit on length: a long dictation is polished part by part, and the parts are joined as paragraphs.
 
@@ -88,7 +88,7 @@ Input rules for dictionary entries and snippets (`validate_dictionary_entry`, `v
 
 `tw-core/src/text/polish.rs` builds the prompt and judges the output; `tw-llm/src/polisher.rs` runs it.
 
-**What the model is asked** (`build_prompt`): a system message with `LIGHT_RULES` or `MEDIUM_RULES`, a rule for the group's Style (formal, casual, very casual or excited, with a greeting and sign-off for formal email and no final period for casual messages), a line naming the Group type (a chat message, an email, a document, a code editor or terminal), the dictionary words ("Spell these words exactly like this"), the placeholders to keep when there are any, `COMMON_RULES`, then five worked examples as earlier chat turns (English, a question that must *not* be answered, a prompt-injection attempt that must be cleaned, not obeyed, Spanish and German), plus one with a placeholder when the transcript has placeholders. The examples' answers have the Style rules applied, so they show the model what the Style looks like. The transcript goes in `<transcript>` tags, and `</transcript>` is the stop sequence. The prompt says to reply in the transcript's language.
+**What the model is asked** (`build_prompt`): a system message with `LIGHT_RULES` or `MEDIUM_RULES`, a rule for the group's Style (formal, casual, very casual or excited, with a greeting and sign-off for formal email and no final period for casual messages), a line naming the Group type (a chat message, an email, a document, a code editor or terminal), the dictionary words ("Spell these words exactly like this"), the placeholders to keep when there are any, a rule to use the text around the cursor only for spelling and never copy it (when it is known), `COMMON_RULES`, the text around the cursor in `<context>` tags (`<before_cursor>`, `<selection>`, `<after_cursor>`; our tag names are removed from the text) followed by a line saying it is not part of the transcript, then five worked examples as earlier chat turns (English, a question that must *not* be answered, a prompt-injection attempt that must be cleaned, not obeyed, Spanish and German), plus one with a placeholder when the transcript has placeholders. The examples' answers have the Style rules applied, so they show the model what the Style looks like. The transcript goes in `<transcript>` tags, and `</transcript>` is the stop sequence. The prompt says to reply in the transcript's language.
 
 **One request** (`LlmPolisher::polish_timed`):
 
@@ -99,7 +99,7 @@ Input rules for dictionary entries and snippets (`validate_dictionary_entry`, `v
 
 **What is rejected** (`RejectReason`): empty, far longer than the input, far shorter, containing words that weren't said (`NewWords`), sharing too few words with the input (`Rewritten`, which catches translations and answers), or a placeholder lost or changed (`Placeholder`). Thresholds are looser at Medium, which is allowed to reword. `LlmPolish::polish` in the app logs the error and returns `None`, and `finish` falls back for that part.
 
-**Tuning.** `cargo run -p tw-llm --example polish_eval` scores a model on 34 dictated transcripts, including protected Snippets and each Style. Use it when changing the prompt, the examples, or the acceptance thresholds, and when adding a model to the catalog. It needs the model on disk (see [Testing](../operations/testing.md)).
+**Tuning.** `cargo run -p tw-llm --example polish_eval` scores a model on 36 dictated transcripts, including protected Snippets, each Style and text around the cursor. Use it when changing the prompt, the examples, or the acceptance thresholds, and when adding a model to the catalog. It needs the model on disk (see [Testing](../operations/testing.md)).
 
 ## Adding a rule
 
