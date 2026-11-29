@@ -7,6 +7,7 @@ pub mod dictation;
 pub mod groups;
 pub mod history;
 pub mod hotkey;
+pub mod instructions;
 pub mod models;
 pub mod permissions;
 pub mod settings;
