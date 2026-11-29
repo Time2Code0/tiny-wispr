@@ -722,6 +722,16 @@ pub fn app_key(id: &str) -> String {
     }
 }
 
+/// Every id an app goes by on any OS: a built-in app's ids from the table,
+/// else `id` itself. Groups list a built-in app by its first id, which may
+/// be another OS's.
+pub fn all_ids(id: &str) -> Vec<String> {
+    match built_in_app(&app_key(id)) {
+        Some(known) => known.ids.iter().map(|&id| id.to_owned()).collect(),
+        None => vec![id.to_owned()],
+    }
+}
+
 fn built_in_app(key: &str) -> Option<&'static BuiltInApp> {
     BUILT_IN_APPS.iter().find(|app| app.ids.contains(&key))
 }
@@ -1257,6 +1267,16 @@ mod tests {
         for id in not_terminals {
             assert!(!is_terminal(id), "{id:?}");
         }
+    }
+
+    #[test]
+    fn a_built_in_app_answers_to_all_its_ids() {
+        assert_eq!(
+            all_ids("com.tinyspeck.slackmacgap"),
+            ["com.tinyspeck.slackmacgap", "slack"]
+        );
+        assert_eq!(all_ids("Slack.exe")[0], "com.tinyspeck.slackmacgap");
+        assert_eq!(all_ids("com.example.unknown"), ["com.example.unknown"]);
     }
 
     #[test]

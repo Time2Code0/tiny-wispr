@@ -16,7 +16,13 @@ pub fn app_icon_png(id: &str) -> Option<Vec<u8>> {
     if id.is_empty() {
         return None;
     }
-    platform_icon(id)
+    if cfg!(target_os = "macos") {
+        return platform_icon(id);
+    }
+    // A built-in app is listed by its macOS bundle id.
+    tw_core::groups::all_ids(id)
+        .iter()
+        .find_map(|id| platform_icon(id))
 }
 
 #[cfg(target_os = "macos")]
