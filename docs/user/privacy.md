@@ -51,6 +51,8 @@ By default the app keeps the text of your dictations, the app each one went to, 
 
 To paste, Tiny Wispr briefly puts your text on the clipboard and restores what was there half a second later. On macOS the text is marked as concealed, which clipboard managers that follow the convention skip. With **Type it out** the clipboard isn't touched.
 
+In apps that don't share the selected text through Accessibility, Command Mode copies the selection with the copy shortcut, reads it and puts back everything that was on the clipboard, every format included. It also puts it back if the app's copy arrives late. On macOS the copied selection is marked as concealed before the restore. The app writes the copy itself, so a clipboard manager that checks within those few milliseconds may still see it. When no text field has focus, a result that's copied for you stays on the clipboard as an ordinary entry.
+
 ## Permissions, and why
 
 | Permission | Used for | Not used for |

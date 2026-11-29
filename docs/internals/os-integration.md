@@ -65,6 +65,15 @@ Terminal-safe paste (`terminal_safe`): when `InsertOptions::terminal` is set, tr
 
 If insertion fails, the machine raises the "Couldn't paste. Press ⌃⌘V" notice and keeps the text for paste-last.
 
+Copy fallback (`insert::read_selection()`, Command Mode's selection where the focused-field API has none): wait for the modifiers like paste, snapshot the clipboard, post the copy keystroke (the layout's "C" key) and run the shared `copy_selection_with` with `CopyTimings::default()`:
+
+1. Wait up to 300 ms for the change count to move, then up to 100 ms for text to appear (some apps clear first and write a moment later).
+2. Rewrite the copied text with the clipboard-manager markers (`write_text(text, transient: true)`), then restore the snapshot: every item and representation, as for paste.
+3. Nothing copied in time: the clipboard is untouched and the result is `None`. A watcher thread restores the snapshot if the copy lands within another 1.5 s, unless a paste has taken over the clipboard since (the shared `PendingRestore` generation moved).
+4. When a paste's restore is still pending and the clipboard still holds that paste's transcript, its original is claimed and is what comes back. The paste's own restore then does nothing.
+
+It never prompts. Without Accessibility on macOS it fails with `PermissionMissing`. On Linux the change count is a hash of the text, so copying the same text as before reads as nothing copied. The app writes the copy, so the markers only arrive after it does.
+
 ## Permissions (`permissions.rs`)
 
 `status(kind)`, `all()`, `request(kind)` and `open_settings(kind)`. The types (`PermissionKind`, `PermissionStatus`, `Permissions { microphone, accessibility, input_monitoring }`) are in `tw-core`.

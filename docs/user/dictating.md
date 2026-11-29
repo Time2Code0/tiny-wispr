@@ -22,7 +22,11 @@ Command Mode edits text by voice. Select some text, hold the Command Mode shortc
 
 The language model rewrites the selection and the result replaces it. It follows [your instructions](text-and-style.md#your-instructions), spells your dictionary words as written and writes in the style of the app you're in, unless you ask for something else. If you're already holding `fn` for push to talk, pressing `⌃` turns it into Command Mode.
 
-Command Mode needs a language model. Without one the shortcut only shows **Command Mode needs a language model** with a button to the Models page, and the microphone stays off. It also needs an app that shares the selected text with Tiny Wispr through Accessibility; most native text fields do. Electron apps, terminals and Google Docs often don't, and with no selection the command changes nothing. Writing at the cursor with nothing selected isn't in this version yet.
+With nothing selected, Command Mode writes new text at the cursor instead: put the cursor where the text should go and say what to write, such as "reply saying I can do Thursday". When no text field has focus, the result is copied instead and the pill says **Copied to clipboard**, so you can paste it where you want.
+
+Command Mode needs a language model. Without one the shortcut only shows **Command Mode needs a language model** with a button to the Models page, and the microphone stays off.
+
+Most native text fields share the selected text with Tiny Wispr through Accessibility. Where an app doesn't (Electron apps, terminals, Google Docs), Tiny Wispr presses the copy shortcut for you, reads the selection and puts your clipboard back as it was, the same way pasting does. If the copy brings back nothing, the result goes in at the cursor. Some editors, such as VS Code, copy the whole line when nothing is selected, so there the command works on that line.
 
 While the pill says **Editing**, `Esc` cancels the command and leaves your text as it was. The command has the same time limit as Polish; when it runs out, nothing is changed and the pill says **Command took too long**. A command isn't added to your history.
 
@@ -80,7 +84,6 @@ Some things cancel silently:
 | Command cancelled | You pressed `Esc` during Command Mode. Nothing was changed. |
 | Command took too long | The language model ran out of time on a command, so nothing was changed. |
 | Command Mode needs a language model · Open models | Download a language model on the Models page to use Command Mode. |
-| Select the text to change first | Command Mode found no selected text, or the app doesn't share it. |
 | Couldn't paste. Press ⌃⌘V to paste it | The text couldn't be inserted. Your paste-last shortcut puts it in. |
 | Download a voice model to start · Open settings | No voice model is installed. |
 | The 19-minute warning | A session stops at 20 minutes. What you said is transcribed, not lost. |
