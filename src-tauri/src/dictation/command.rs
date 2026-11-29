@@ -1,6 +1,7 @@
 //! One **Command Mode** job: the spoken instruction through Whisper, then the
 //! language model applies it to the selected text, whose replacement the
-//! machine inserts.
+//! machine inserts. With nothing selected the model writes new text, which
+//! goes in at the cursor.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -11,25 +12,27 @@ use tw_core::text::count_words;
 
 use super::{Deps, Desktop, pipeline};
 
-/// What the focused field says is selected.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Selection {
-    Text(String),
-    /// The field exposes its text and nothing is selected.
-    Empty,
-    /// The app doesn't expose the field's text.
-    Unknown,
-}
-
-/// Reads the selection through the focused-field API, and whether the field
-/// takes text. A copy fallback for [`Selection::Unknown`] belongs here, so
-/// every caller gets it.
-pub fn read_selection(desktop: &dyn Desktop) -> (Selection, Editable) {
+/// The selected text, and whether the focused field takes text. The
+/// focused-field API answers first. When the app doesn't expose its text
+/// (Electron apps, terminals, Google Docs), the selection is copied with the
+/// copy shortcut and the clipboard put back. A field known not to take text
+/// isn't copied from: the shortcut could copy files or other content there.
+/// An empty string when nothing is selected.
+pub fn read_selection(desktop: &dyn Desktop) -> (String, Editable) {
     let field = desktop.focused_field();
     let selection = match field.around {
-        None => Selection::Unknown,
-        Some(around) if around.selection.trim().is_empty() => Selection::Empty,
-        Some(around) => Selection::Text(around.selection),
+        Some(around) => Some(around.selection),
+        None if field.editable == Editable::No => None,
+        None => desktop.copy_selection().unwrap_or_else(|err| {
+            tracing::info!(%err, "could not copy the selection");
+            None
+        }),
+    }
+    .unwrap_or_default();
+    let selection = if selection.trim().is_empty() {
+        String::new()
+    } else {
+        selection
     };
     (selection, field.editable)
 }
@@ -54,13 +57,10 @@ pub fn process(
         Ok(raw) => raw,
         Err(outcome) => return outcome,
     };
+    if cancel.load(Ordering::SeqCst) {
+        return None;
+    }
     let (selection, editable) = read_selection(deps.desktop.as_ref());
-    let selection = match selection {
-        Selection::Text(text) => text,
-        Selection::Empty | Selection::Unknown => {
-            return Some(Outcome::Failed(Problem::NoSelection));
-        }
-    };
     if !deps.polisher.active(&settings) {
         return Some(Outcome::Failed(Problem::Failed(
             "Command Mode needs a language model".to_owned(),
@@ -81,7 +81,7 @@ pub fn process(
         return None;
     }
     started(count_words(&request.selection));
-    let answer = deps.polisher.command(&request);
+    let answer = deps.polisher.command(&request, cancel);
     if cancel.load(Ordering::SeqCst) {
         return None;
     }

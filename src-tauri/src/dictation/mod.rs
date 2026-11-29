@@ -14,6 +14,7 @@ mod runtime;
 pub mod smoke;
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use tw_core::dictation::machine::{Problem, Sound};
 use tw_core::text::AppInfo;
@@ -50,6 +51,10 @@ pub trait Desktop: Send + Sync {
     fn insert(&self, text: &str, settings: &Settings, terminal: bool) -> Result<(), String>;
     /// Puts `text` on the clipboard as an ordinary entry, to stay there.
     fn copy(&self, text: &str) -> Result<(), String>;
+    /// The focused app's selection, copied with the copy shortcut and read
+    /// off the clipboard, which is then put back as it was. `None` when
+    /// nothing was copied. Blocks briefly; never prompts.
+    fn copy_selection(&self) -> Result<Option<String>, String>;
     fn play(&self, sound: Sound);
     /// The OS says this app may not use the microphone.
     fn microphone_denied(&self) -> bool;
@@ -82,10 +87,14 @@ pub trait Polisher: Send + Sync {
     /// A language model is selected and usable, so the `polishing` stage is
     /// shown.
     fn active(&self, settings: &Settings) -> bool;
-    /// `None` keeps the text as it was.
-    fn polish(&self, request: &PolishRequest) -> Option<String>;
-    /// The text to put in place of the selection; `None` changes nothing.
-    fn command(&self, _request: &CommandRequest) -> Option<String> {
+    /// `None` keeps the text as it was. The runtime sets `stop` before it
+    /// calls [`Self::cancel`], so a request that finds it set ends at once:
+    /// the cancel may land before the request starts.
+    fn polish(&self, request: &PolishRequest, stop: &AtomicBool) -> Option<String>;
+    /// The text to put in place of the selection, or to write at the cursor
+    /// when the selection is empty; `None` changes nothing. `stop` as for
+    /// [`Self::polish`].
+    fn command(&self, _request: &CommandRequest, _stop: &AtomicBool) -> Option<String> {
         None
     }
     /// Ends the running `polish` or `command` promptly, from another thread.
@@ -102,7 +111,7 @@ impl Polisher for NoPolish {
         false
     }
 
-    fn polish(&self, _request: &PolishRequest) -> Option<String> {
+    fn polish(&self, _request: &PolishRequest, _stop: &AtomicBool) -> Option<String> {
         None
     }
 }

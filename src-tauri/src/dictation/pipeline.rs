@@ -241,7 +241,7 @@ pub fn format(
         requests
             .iter()
             .map(|r| {
-                let answer = (!skipped()).then(|| polisher.polish(r)).flatten();
+                let answer = (!skipped()).then(|| polisher.polish(r, skip)).flatten();
                 answer.filter(|_| !skipped())
             })
             .collect()

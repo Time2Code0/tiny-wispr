@@ -44,6 +44,10 @@ impl Desktop for SystemDesktop {
         tw_os::insert::copy_to_clipboard(text).map_err(|err| err.to_string())
     }
 
+    fn copy_selection(&self) -> Result<Option<String>, String> {
+        tw_os::insert::read_selection().map_err(|err| err.to_string())
+    }
+
     fn play(&self, sound: Sound) {
         crate::sound::play(sound);
     }

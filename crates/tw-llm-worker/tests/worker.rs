@@ -370,3 +370,50 @@ fn polisher_translates_a_selection_by_command() {
     let text = polisher.command(&request).unwrap();
     assert!(text.to_lowercase().contains("gracias"), "{text}");
 }
+
+#[test]
+fn a_cancel_that_lands_before_the_request_starts_is_kept() {
+    let Some(path) = model(SMALL_MODEL) else {
+        return;
+    };
+    let polisher = LlmPolisher::new(WORKER, None);
+    polisher.set_model(Some(ModelSpec::new(&path, false)));
+    polisher.warm_up().unwrap();
+    let request = CommandRequest {
+        instruction: "Write a long story about a lighthouse.".into(),
+        selection: String::new(),
+        style: WritingStyle::Formal,
+        group_type: GroupType::Writing,
+        vocabulary: vec![],
+        instructions: Default::default(),
+        reasoning_model: false,
+    };
+    // The runtime sets the job's flag, then cancels: here both happen
+    // before the request is sent, when there is nothing to cancel yet.
+    let stop = AtomicBool::new(true);
+    polisher.cancel();
+    let started = Instant::now();
+    assert!(matches!(
+        polisher.command_until(&request, &stop),
+        Err(tw_llm::PolishError::Cancelled)
+    ));
+    let polish = PolishRequest {
+        text: "um so I think we should we should ship it on Friday".into(),
+        level: CleanupLevel::Medium,
+        style: WritingStyle::Casual,
+        group_type: GroupType::Writing,
+        vocabulary: vec![],
+        placeholders: vec![],
+        instructions: Default::default(),
+        cursor_context: None,
+        reasoning_model: false,
+    };
+    assert!(matches!(
+        polisher.polish_until(&polish, &stop),
+        Err(tw_llm::PolishError::Cancelled)
+    ));
+    assert!(started.elapsed() < Duration::from_millis(500));
+    // Without the flag the next request runs as usual.
+    let fresh = AtomicBool::new(false);
+    assert!(polisher.polish_until(&polish, &fresh).is_ok());
+}

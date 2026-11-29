@@ -12,8 +12,8 @@ use objc2_foundation::{NSArray, NSData, NSString};
 use super::ffi::*;
 use super::keys::accessibility_trusted;
 use crate::insert::{
-    Clipboard, InsertOptions, InsertionMethod, PendingRestore, Stroke, paste_with, typing_strokes,
-    wait_for,
+    Clipboard, CopyTimings, InsertOptions, InsertionMethod, PendingRestore, Stroke,
+    copy_selection_with, paste_with, typing_strokes, wait_for,
 };
 use crate::{OsError, PermissionKind, Result};
 
@@ -34,7 +34,6 @@ const CLIPBOARD_MANAGER_MARKERS: [&str; 2] = [
     "org.nspasteboard.ConcealedType",
     "org.nspasteboard.TransientType",
 ];
-const COPY_TIMEOUT: Duration = Duration::from_millis(300);
 
 static PENDING: Mutex<PendingRestore<Snapshot>> = Mutex::new(PendingRestore::new());
 
@@ -71,22 +70,13 @@ pub(crate) fn read_selection() -> Result<Option<String>> {
     wait_for_modifier_release(Duration::from_millis(
         crate::insert::MODIFIER_RELEASE_TIMEOUT_MS,
     ));
-    let clipboard = MacClipboard;
-    let before = clipboard.change_count();
-    let snapshot = clipboard.snapshot()?;
-    post_command(layout_keys().c)?;
-    if !wait_for(COPY_TIMEOUT, || clipboard.change_count() != before) {
-        return Ok(None);
-    }
-    let copied = clipboard.change_count();
-    let text = NSPasteboard::generalPasteboard()
-        // SAFETY: an immutable framework constant.
-        .stringForType(unsafe { NSPasteboardTypeString })
-        .map(|text| text.to_string());
-    if clipboard.change_count() == copied {
-        clipboard.restore(&snapshot)?;
-    }
-    Ok(text.filter(|text| !text.is_empty()))
+    let c = layout_keys().c;
+    copy_selection_with(
+        &Arc::new(MacClipboard),
+        &PENDING,
+        CopyTimings::default(),
+        || post_command(c),
+    )
 }
 
 fn wait_for_modifier_release(timeout: Duration) {
@@ -171,6 +161,13 @@ impl Clipboard for MacClipboard {
             })
             .collect();
         write_items(&items)
+    }
+
+    fn read_text(&self) -> Result<Option<String>> {
+        Ok(NSPasteboard::generalPasteboard()
+            // SAFETY: an immutable framework constant.
+            .stringForType(unsafe { NSPasteboardTypeString })
+            .map(|text| text.to_string()))
     }
 }
 

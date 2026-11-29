@@ -191,7 +191,7 @@ They are Markdown files next to yours: `instructions/groups/<group id>.md` and `
 
 ### In Command Mode
 
-[Command Mode](dictating.md#command-mode) uses your instructions too, with the group and app instructions of the app you're in, along with your dictionary words and the style of the app group you're in. There the spoken command comes first: "make this casual" wins over a formal style, and "translate this into Spanish" over the language of the text. The cleanup level doesn't apply to commands, so your instructions are used even at **None**. Commands run only on the language model: none of the fixed rules (spoken punctuation, fillers, snippets, style rules) touch the result.
+[Command Mode](dictating.md#command-mode) uses your instructions too, with the group and app instructions of the app you're in, along with your dictionary words and the style of the app group you're in. There the spoken command comes first: "make this casual" wins over a formal style, and "translate this into Spanish" over the language of the text. The cleanup level doesn't apply to commands, so your instructions are used even at **None**. Commands run only on the language model: none of the fixed rules (spoken punctuation, fillers, snippets, style rules) touch the result. With nothing selected, the command writes new text in the same way.
 
 URLs, email addresses, paths and code keep their capitals and punctuation, and so do the words in your dictionary.
 

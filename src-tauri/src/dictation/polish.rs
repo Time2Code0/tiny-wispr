@@ -1,6 +1,7 @@
 //! Polish with the selected local language model, run by `tw-llm-worker`.
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use tw_core::Settings;
@@ -70,8 +71,8 @@ impl Polisher for LlmPolish {
         active
     }
 
-    fn polish(&self, request: &PolishRequest) -> Option<String> {
-        match self.polisher.polish(request) {
+    fn polish(&self, request: &PolishRequest, stop: &AtomicBool) -> Option<String> {
+        match self.polisher.polish_until(request, stop) {
             Ok(text) => Some(text),
             Err(err) => {
                 tracing::info!(%err, "pasted the text from before polish");
@@ -80,8 +81,8 @@ impl Polisher for LlmPolish {
         }
     }
 
-    fn command(&self, request: &CommandRequest) -> Option<String> {
-        match self.polisher.command(request) {
+    fn command(&self, request: &CommandRequest, stop: &AtomicBool) -> Option<String> {
+        match self.polisher.command_until(request, stop) {
             Ok(text) => Some(text),
             Err(err) => {
                 tracing::info!(%err, "the command changed nothing");

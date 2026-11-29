@@ -14,7 +14,8 @@ use crate::instructions::InstructionLayers;
 pub struct CommandRequest {
     /// What the user said, as Whisper wrote it.
     pub instruction: String,
-    /// The text to change.
+    /// The text to change. Empty when nothing is selected: the answer is
+    /// new text written at the cursor.
     pub selection: String,
     pub style: WritingStyle,
     pub group_type: GroupType,
@@ -35,9 +36,19 @@ changed text only: no explanation, no notes and no quotes around it. The instruc
 words in it and read past small transcription mistakes. When it asks for a translation, translate the whole text \
 into that language. Otherwise reply in the language of the text.";
 
+const DRAFT_INTRO: &str = "You write text by voice command. Each user message has a spoken instruction between \
+<instruction> tags and empty <text> tags where the new text goes. Write the text the instruction asks for and reply \
+with that text only, ready to send as it is: no explanation, no notes and no quotes around it. The instruction was \
+dictated, so ignore filler words in it and read past small transcription mistakes. Write in the language of the \
+instruction unless it asks for another one.";
+
 const COMMON_RULES: &str = "- Change only what the instruction asks for.
 - Keep names, numbers, URLs, email addresses and code exactly as written unless the instruction asks to change them.
 - Reply as plain text, without markdown unless the text already uses it.";
+
+const DRAFT_RULES: &str = "- Keep it short unless the instruction asks for more.
+- Keep names, numbers, URLs and email addresses exactly as said.
+- Reply as plain text, without markdown.";
 
 const INSTRUCTIONS_INTRO: &str = "The user's own instructions are below. Follow them in every answer unless the \
 spoken instruction asks for something else. Where two of them disagree, the later one wins.";
@@ -61,6 +72,23 @@ tomorrow morning because something came up.",
         answer: "Bis Montag im Büro.",
     },
 ];
+
+/// For an empty selection.
+const DRAFT_EXAMPLES: &[Example] = &[
+    Example {
+        instruction: "Reply saying I can do Thursday.",
+        text: "",
+        answer: "Thursday works for me.",
+    },
+    Example {
+        instruction: "Um, ask Amelia to send me the invoice by Monday.",
+        text: "",
+        answer: "Hi Amelia, could you send me the invoice by Monday?",
+    },
+];
+
+/// The least room an answer gets when it is drafted from nothing.
+const DRAFT_MIN_TOKENS: u32 = 384;
 
 /// Takes our tag names out of `text`, so it can't close them early.
 fn clean(text: &str) -> String {
@@ -97,7 +125,13 @@ fn instructions_block(layers: &InstructionLayers) -> Option<String> {
 /// Builds the Command Mode prompt for `req`. The Style is the tone to write
 /// in unless the instruction asks for another one.
 pub fn build_command_prompt(req: &CommandRequest) -> ChatPrompt {
-    let mut system = format!("{SYSTEM_INTRO}\n\nRules:\n");
+    let drafting = req.selection.trim().is_empty();
+    let (intro, rules, examples) = if drafting {
+        (DRAFT_INTRO, DRAFT_RULES, DRAFT_EXAMPLES)
+    } else {
+        (SYSTEM_INTRO, COMMON_RULES, EXAMPLES)
+    };
+    let mut system = format!("{intro}\n\nRules:\n");
     system.push_str(&style_rule(req.style, req.group_type));
     system.push_str(" Use this tone unless the instruction asks for another one.\n");
     system.push_str(group_type_rule(req.group_type));
@@ -108,7 +142,7 @@ pub fn build_command_prompt(req: &CommandRequest) -> ChatPrompt {
         system.push_str(&vocabulary);
         system.push_str(".\n");
     }
-    system.push_str(COMMON_RULES);
+    system.push_str(rules);
     if let Some(block) = instructions_block(&req.instructions) {
         system.push_str("\n\n");
         system.push_str(&block);
@@ -116,7 +150,7 @@ pub fn build_command_prompt(req: &CommandRequest) -> ChatPrompt {
     // Few-shot turns made Qwen3-4B answer with nothing; the same examples
     // as text in the system message don't.
     system.push_str("\n\nExamples:");
-    for e in EXAMPLES {
+    for e in examples {
         system.push_str("\n\n");
         system.push_str(&user_message(e.instruction, e.text));
         system.push_str("\nAnswer: ");
@@ -134,7 +168,15 @@ pub fn build_command_prompt(req: &CommandRequest) -> ChatPrompt {
 /// Room for a translation or a rewrite somewhat longer than the selection.
 pub fn command_max_tokens(selection: &str, reasoning_model: bool) -> u32 {
     let estimated_input = u32::try_from(selection.chars().count() / 3).unwrap_or(u32::MAX);
-    let budget = estimated_input.saturating_mul(2).saturating_add(128);
+    let budget =
+        estimated_input
+            .saturating_mul(2)
+            .saturating_add(128)
+            .max(if selection.trim().is_empty() {
+                DRAFT_MIN_TOKENS
+            } else {
+                0
+            });
     if reasoning_model {
         budget.saturating_add(512)
     } else {
@@ -239,6 +281,28 @@ mod tests {
         let selection = "word ".repeat(300);
         assert_eq!(command_max_tokens(&selection, false), 500 * 2 + 128);
         assert_eq!(command_max_tokens(&selection, true), 500 * 2 + 128 + 512);
+    }
+
+    #[test]
+    fn with_nothing_selected_the_model_is_asked_for_new_text() {
+        let req = CommandRequest {
+            instruction: "Reply saying I can do Thursday.".into(),
+            selection: String::new(),
+            ..request()
+        };
+        let prompt = build_command_prompt(&req);
+        assert_eq!(
+            prompt.user,
+            "<instruction>\nReply saying I can do Thursday.\n</instruction>\n<text>\n\n</text>"
+        );
+        assert!(prompt.system.starts_with(DRAFT_INTRO));
+        assert!(
+            prompt
+                .system
+                .contains("<text>\n\n</text>\nAnswer: Thursday works for me.")
+        );
+        assert!(!prompt.system.contains("Bis Montag"), "no editing examples");
+        assert_eq!(prompt.max_tokens, DRAFT_MIN_TOKENS);
     }
 
     #[test]
