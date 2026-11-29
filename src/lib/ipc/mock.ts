@@ -50,9 +50,9 @@ import { createMockFileJobs } from "./mock-files";
 import {
   adoptLegacyStyles,
   appGroups,
-  appId,
   groupById,
   groupForApp,
+  appId as instructionsAppId,
   type LegacyStyles,
   mockIcon,
   OTHER_GROUP_ID,
@@ -1032,7 +1032,7 @@ export function createMockBackend(): Backend {
       const group = groupForApp(app.id, app.name, state.settings.appGroups);
       state.lastInstructions = instructions.layers(
         group.id,
-        appId(app.id, app.name, state.settings.appGroups)
+        instructionsAppId(app.id, app.name, state.settings.appGroups)
       );
       const cleaned =
         group.groupType === "developer"
@@ -1223,7 +1223,7 @@ export function createMockBackend(): Backend {
     if (scope.kind !== "app") {
       return scope;
     }
-    const id = appId(scope.id, "", state.settings.appGroups);
+    const id = instructionsAppId(scope.id, "", state.settings.appGroups);
     if (id === null) {
       throw new IpcError("invalidInput", "Choose an app");
     }
