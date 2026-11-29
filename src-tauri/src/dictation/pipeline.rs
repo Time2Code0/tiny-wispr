@@ -20,6 +20,8 @@ use super::{Deps, Polisher};
 
 /// Project file names added to Whisper's and the model's vocabulary.
 const PROJECT_VOCABULARY: usize = 20;
+/// Skill names added to Whisper's and the model's vocabulary.
+const SKILL_VOCABULARY: usize = 20;
 
 /// `None` when cancelled: the machine has moved on and wants no answer.
 /// `polish_started` gets the number of words sent to the language model;
@@ -49,9 +51,12 @@ pub fn process(
     let group = group_of(&settings, app.as_ref());
     let files = project_files(deps, &settings, app.as_ref(), &group);
     let files: &[String] = files.as_deref().unwrap_or_default();
+    let skills = skill_names(deps, &settings, app.as_ref(), &group);
+    let skills: &[String] = skills.as_deref().unwrap_or_default();
     let mut vocabulary: Vec<String> = dictionary.iter().map(|e| e.word.clone()).collect();
     let mut whisper = vocabulary.clone();
-    for name in project_vocabulary(files, PROJECT_VOCABULARY) {
+    let skill_vocabulary = skills.iter().take(SKILL_VOCABULARY).cloned();
+    for name in skill_vocabulary.chain(project_vocabulary(files, PROJECT_VOCABULARY)) {
         whisper.push(name.clone());
         if tw_stt::vocabulary_prompt(&whisper).is_some_and(|p| p.len() > WHISPER_PROMPT_BYTES) {
             whisper.pop();
@@ -87,7 +92,7 @@ pub fn process(
         dictionary: &dictionary,
         snippets: &snippets,
         project_files: files,
-        skill_names: &[],
+        skill_names: skills,
     };
     let (text, fixes) = format(
         deps.polisher.as_ref(),
@@ -121,6 +126,25 @@ pub fn group_of(settings: &Settings, app: Option<&AppInfo>) -> AppGroup {
     )
 }
 
+fn developer_rules(settings: &Settings, group: &AppGroup) -> bool {
+    group.group_type == GroupType::Developer && settings.cleanup_level != CleanupLevel::None
+}
+
+/// Skill names for Developer groups above Cleanup level None, with the
+/// Project's own when the group uses Project names.
+pub fn skill_names(
+    deps: &Deps,
+    settings: &Settings,
+    app: Option<&AppInfo>,
+    group: &AppGroup,
+) -> Option<Arc<[String]>> {
+    if !developer_rules(settings, group) {
+        return None;
+    }
+    let app = app.filter(|_| group.use_project_names);
+    deps.desktop.skill_names(app, &settings.extra_skill_folders)
+}
+
 /// The file names of `app`'s Project when its group uses them: Developer
 /// groups with "Use project file names" on, above Cleanup level None.
 pub fn project_files(
@@ -129,9 +153,7 @@ pub fn project_files(
     app: Option<&AppInfo>,
     group: &AppGroup,
 ) -> Option<Arc<[String]>> {
-    let used = group.group_type == GroupType::Developer
-        && group.use_project_names
-        && settings.cleanup_level != CleanupLevel::None;
+    let used = developer_rules(settings, group) && group.use_project_names;
     if used {
         deps.desktop.project_files(app?)
     } else {
