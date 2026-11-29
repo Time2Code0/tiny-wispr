@@ -152,6 +152,10 @@ impl Desktop for FileDesktop {
         fs::write(&self.out, text).map_err(|err| err.to_string())
     }
 
+    fn copy_selection(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
     fn play(&self, sound: Sound) {
         tracing::info!(?sound, "smoke: sound");
     }

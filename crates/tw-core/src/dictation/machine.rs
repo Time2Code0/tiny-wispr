@@ -67,8 +67,6 @@ pub enum Problem {
     NoModel,
     NoMicrophone,
     MicrophoneDenied,
-    /// Command Mode found no selected text to change.
-    NoSelection,
     Failed(String),
 }
 
@@ -1095,11 +1093,6 @@ impl Step {
                 NoticeKind::NoMicrophone,
                 "Microphone access is off".to_owned(),
                 open_settings,
-            ),
-            Problem::NoSelection => (
-                NoticeKind::Error,
-                "Select the text to change first".to_owned(),
-                None,
             ),
             Problem::Failed(message) => (NoticeKind::Error, message, None),
         };
@@ -2377,7 +2370,6 @@ mod tests {
             Problem::NoModel,
             Problem::NoMicrophone,
             Problem::MicrophoneDenied,
-            Problem::NoSelection,
             Problem::Failed("Broken".to_owned()),
         ]);
         let outcome = rng.pick(&[

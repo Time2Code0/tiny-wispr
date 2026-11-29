@@ -3,7 +3,7 @@ use std::f32::consts::TAU;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
@@ -76,7 +76,7 @@ impl Polisher for FakePolisher {
         self.active
     }
 
-    fn polish(&self, request: &PolishRequest) -> Option<String> {
+    fn polish(&self, request: &PolishRequest, _stop: &AtomicBool) -> Option<String> {
         let n = self.calls.fetch_add(1, Ordering::Relaxed);
         n.is_multiple_of(2).then(|| request.text.to_uppercase())
     }

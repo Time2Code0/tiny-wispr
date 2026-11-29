@@ -128,6 +128,9 @@ struct FakeDesktop {
     inserted: Mutex<Vec<String>>,
     /// Text put on the clipboard to stay there.
     copied: Mutex<Vec<String>>,
+    /// What the copy shortcut would copy; each use is counted.
+    selection_copy: Mutex<Option<String>>,
+    selection_copies: Mutex<usize>,
     sounds: Mutex<Vec<Sound>>,
     fail_insert: AtomicBool,
     /// Whether each insertion was terminal-safe.
@@ -170,6 +173,11 @@ impl Desktop for FakeDesktop {
     fn copy(&self, text: &str) -> Result<(), String> {
         lock(&self.copied).push(text.to_owned());
         Ok(())
+    }
+
+    fn copy_selection(&self) -> Result<Option<String>, String> {
+        *lock(&self.selection_copies) += 1;
+        Ok(lock(&self.selection_copy).clone())
     }
 
     fn play(&self, sound: Sound) {
@@ -225,14 +233,54 @@ impl Polisher for FakePolisher {
         true
     }
 
-    fn polish(&self, request: &PolishRequest) -> Option<String> {
+    fn polish(&self, request: &PolishRequest, _stop: &AtomicBool) -> Option<String> {
         lock(&self.requests).push(request.clone());
         (self.answer)(request)
     }
 
-    fn command(&self, request: &CommandRequest) -> Option<String> {
+    fn command(&self, request: &CommandRequest, _stop: &AtomicBool) -> Option<String> {
         lock(&self.commands).push(request.clone());
         self.command_answer.clone()
+    }
+}
+
+/// A language model whose request only starts once the test opens `gate`,
+/// like one still loading when the user presses Esc. It records whether the
+/// job's stop flag was set by then.
+struct GatedPolisher {
+    gate: Mutex<Receiver<()>>,
+    saw_stop: Mutex<Option<bool>>,
+}
+
+impl GatedPolisher {
+    fn new() -> (std::sync::mpsc::Sender<()>, Arc<Self>) {
+        let (open, gate) = channel();
+        let model = Arc::new(Self {
+            gate: Mutex::new(gate),
+            saw_stop: Mutex::new(None),
+        });
+        (open, model)
+    }
+
+    fn start(&self, stop: &AtomicBool) -> Option<String> {
+        lock(&self.gate).recv_timeout(WAIT).ok()?;
+        let stopped = stop.load(Ordering::SeqCst);
+        *lock(&self.saw_stop) = Some(stopped);
+        (!stopped).then(|| "Ran to the end.".to_owned())
+    }
+}
+
+impl Polisher for GatedPolisher {
+    fn active(&self, _settings: &Settings) -> bool {
+        true
+    }
+
+    fn polish(&self, _request: &PolishRequest, stop: &AtomicBool) -> Option<String> {
+        self.start(stop)
+    }
+
+    fn command(&self, _request: &CommandRequest, stop: &AtomicBool) -> Option<String> {
+        self.start(stop)
     }
 }
 
@@ -274,12 +322,12 @@ impl Polisher for SlowPolisher {
         true
     }
 
-    fn polish(&self, _request: &PolishRequest) -> Option<String> {
+    fn polish(&self, _request: &PolishRequest, _stop: &AtomicBool) -> Option<String> {
         *lock(&self.requests) += 1;
         self.wait_for_cancel()
     }
 
-    fn command(&self, _request: &CommandRequest) -> Option<String> {
+    fn command(&self, _request: &CommandRequest, _stop: &AtomicBool) -> Option<String> {
         *lock(&self.requests) += 1;
         self.wait_for_cancel()
     }
@@ -1384,6 +1432,30 @@ fn esc_while_editing_leaves_the_selection_unchanged() {
 }
 
 #[test]
+fn esc_before_the_model_starts_still_stops_the_command() {
+    let (open, model) = GatedPolisher::new();
+    let mut h = command_mode(" Make this shorter.", model.clone());
+    h.editing();
+    h.send(Event::HotkeyPressed(Cancel));
+    open.send(()).unwrap();
+    h.pump_until("the model to start", |_| lock(&model.saw_stop).is_some());
+    assert_eq!(*lock(&model.saw_stop), Some(true));
+    assert!(h.inserted().is_empty());
+}
+
+#[test]
+fn esc_before_the_model_starts_still_skips_polish() {
+    let (open, model) = GatedPolisher::new();
+    let mut h = very_casual(" Um, so we ship it on Friday.", model.clone());
+    polishing(&mut h);
+    h.send(Event::HotkeyPressed(Cancel));
+    open.send(()).unwrap();
+    h.pump_until("insertion", |h| !h.inserted().is_empty());
+    assert_eq!(*lock(&model.saw_stop), Some(true));
+    assert_eq!(h.inserted(), vec!["so we ship it on Friday"]);
+}
+
+#[test]
 fn a_command_that_runs_out_of_time_changes_nothing() {
     let model = SlowPolisher::new(Some("Too late."));
     let mut h = command_mode(" Make this shorter.", model.clone());
@@ -1409,18 +1481,74 @@ fn without_a_language_model_command_mode_only_shows_the_notice() {
 }
 
 #[test]
-fn with_no_selection_command_mode_changes_nothing() {
-    for around in [None, Some(CursorContext::new("Hi Amelia", "", ""))] {
-        let model = FakePolisher::commands("Wrong.");
-        let mut h = command_mode(" Make this shorter.", model.clone());
-        lock(&h.desktop.focused).around = around;
-        h.command();
-        h.pump_until("idle", |h| h.phase() != DictationPhase::Processing);
-        let notice = h.view().notice.expect("a notice");
-        assert_eq!(notice.text, "Select the text to change first");
-        assert!(model.command_requests().is_empty());
-        assert!(h.inserted().is_empty());
-    }
+fn with_nothing_selected_command_mode_writes_at_the_cursor() {
+    let model = FakePolisher::commands("Thursday works for me.");
+    let mut h = command_mode(" Reply saying I can do Thursday.", model.clone());
+    lock(&h.desktop.focused).around = Some(CursorContext::new("Hi Amelia, ", "", ""));
+    h.command();
+    h.pump_until("the Landing notice", |h| {
+        h.notice() == Some(NoticeKind::Landed)
+    });
+    assert_eq!(h.inserted(), vec!["Thursday works for me."]);
+    let requests = model.command_requests();
+    assert_eq!(requests[0].instruction, "Reply saying I can do Thursday.");
+    assert_eq!(requests[0].selection, "");
+    assert_eq!(
+        *lock(&h.desktop.selection_copies),
+        0,
+        "the field exposes its text, so nothing is copied"
+    );
+}
+
+#[test]
+fn with_no_text_field_the_commands_result_is_copied_with_the_notice() {
+    let model = FakePolisher::commands("Thursday works for me.");
+    let mut h = command_mode(" Reply saying I can do Thursday.", model.clone());
+    *lock(&h.desktop.selection_copy) = Some("Copied files".into());
+    *lock(&h.desktop.focused) = FocusedField {
+        editable: Editable::No,
+        around: None,
+    };
+    h.command();
+    h.pump_until("a notice", |h| h.notice().is_some());
+    assert_eq!(h.notice(), Some(NoticeKind::Copied));
+    assert_eq!(h.copied(), vec!["Thursday works for me."]);
+    assert!(h.inserted().is_empty(), "nothing was pasted");
+    assert_eq!(model.command_requests()[0].selection, "");
+    assert_eq!(
+        *lock(&h.desktop.selection_copies),
+        0,
+        "nothing is copied where no text field has focus"
+    );
+}
+
+#[test]
+fn where_the_app_hides_its_text_the_selection_is_copied() {
+    let model = FakePolisher::commands("Sorry, I can't make Thursday.");
+    let mut h = command_mode(" Make this shorter.", model.clone());
+    *lock(&h.desktop.selection_copy) = Some(SELECTED.into());
+    *lock(&h.desktop.focused) = FocusedField::unknown();
+    h.command();
+    h.pump_until("insertion", |h| !h.inserted().is_empty());
+    assert_eq!(*lock(&h.desktop.selection_copies), 1);
+    assert_eq!(model.command_requests()[0].selection, SELECTED);
+    assert_eq!(h.inserted(), vec!["Sorry, I can't make Thursday."]);
+    assert!(
+        h.copied().is_empty(),
+        "the result is pasted, not left copied"
+    );
+}
+
+#[test]
+fn where_the_app_hides_its_text_and_nothing_is_copied_the_result_goes_at_the_cursor() {
+    let model = FakePolisher::commands("Thursday works for me.");
+    let mut h = command_mode(" Reply saying I can do Thursday.", model.clone());
+    *lock(&h.desktop.focused) = FocusedField::unknown();
+    h.command();
+    h.pump_until("insertion", |h| !h.inserted().is_empty());
+    assert_eq!(*lock(&h.desktop.selection_copies), 1);
+    assert_eq!(model.command_requests()[0].selection, "");
+    assert_eq!(h.inserted(), vec!["Thursday works for me."]);
 }
 
 fn notes() -> AppInfo {
