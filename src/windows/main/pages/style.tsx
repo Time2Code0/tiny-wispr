@@ -49,6 +49,7 @@ import {
   STYLES,
   styleSample,
 } from "../style/styles";
+import { YourInstructions } from "../style/your-instructions";
 import { useSavedSettings } from "../use-saved-settings";
 
 const SAVED_MS = 2000;
@@ -329,6 +330,12 @@ export function StylePage() {
   const hasLanguageModel = models.data?.some(
     (m) => m.kind === "language" && m.status.state === "downloaded"
   );
+  let instructionsUnused: string | null = null;
+  if (settings.cleanupLevel === "none") {
+    instructionsUnused = "Not used while Auto cleanup is None.";
+  } else if (models.data && !languageModel) {
+    instructionsUnused = "Used once you choose a language model.";
+  }
 
   return (
     <Page
@@ -355,6 +362,8 @@ export function StylePage() {
           </p>
         ) : null}
       </Section>
+
+      <YourInstructions unused={instructionsUnused} />
 
       <Section
         action={
