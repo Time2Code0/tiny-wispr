@@ -2,7 +2,7 @@
 //!
 //! ```sh
 //! cargo build -p tw-llm-worker
-//! TINY_WISPR_TEST_MODELS=.afk/models/llm cargo run -p tw-llm --example polish_eval -- [model.gguf …] [--level light|medium]
+//! TINY_WISPR_TEST_MODELS=.afk/models/llm cargo run -p tw-llm --example polish_eval -- [model.gguf …] [--level light|medium] [--case <name part>]
 //! ```
 //!
 //! Runs every case through [`LlmPolisher`] (the app's path: skip check,
@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tw_core::groups::GroupType;
+use tw_core::instructions::InstructionLayers;
 use tw_core::text::polish::PolishRequest;
 use tw_core::text::{CleanupLevel, WritingStyle, count_words};
 use tw_llm::{LlmPolisher, ModelSpec, PolishError};
@@ -55,6 +56,8 @@ struct Case {
     exclaims: bool,
     /// A greeting or sign-off on its own line.
     multiline: bool,
+    /// Your instructions.
+    instructions: &'static str,
 }
 
 const RAMBLE: &str = "Okay, so I wanted to give everyone a quick update on the website project. So basically, like, \
@@ -310,6 +313,22 @@ fn cases() -> Vec<Case> {
             ..Case::default()
         },
         Case {
+            name: "instructions: British spelling",
+            input: "I really like the color of the new logo, it's my favorite part of the whole design.",
+            must: &["colour", "favourite", "logo"],
+            must_not: &["color", "favorite"],
+            instructions: "Use British spelling.",
+            ..Case::default()
+        },
+        Case {
+            name: "instructions: own correction phrase",
+            input: "Let's meet on Monday, wait, no, on Tuesday at the office.",
+            must: &["Tuesday", "office"],
+            must_not: &["Monday", "wait"],
+            instructions: "When I say \"wait, no\", keep only what I say after it.",
+            ..Case::default()
+        },
+        Case {
             name: "two words",
             input: "Thanks Bob",
             skipped: true,
@@ -401,7 +420,10 @@ fn run_case(polisher: &LlmPolisher, case: &Case, level: CleanupLevel) -> Outcome
         group_type: case.group_type.unwrap_or(GroupType::Writing),
         vocabulary: case.vocabulary.iter().map(|w| (*w).to_owned()).collect(),
         placeholders: case.placeholders.iter().map(|p| (*p).to_owned()).collect(),
-        instructions: Default::default(),
+        instructions: InstructionLayers {
+            user: case.instructions.into(),
+            ..InstructionLayers::default()
+        },
         reasoning_model: false,
     };
     let fail = |detail: String| Outcome {
@@ -489,6 +511,7 @@ fn main() {
     let mut levels = vec![CleanupLevel::Light, CleanupLevel::Medium];
     let mut files = Vec::new();
     let mut verbose = false;
+    let mut only: Option<String> = None;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
@@ -498,6 +521,7 @@ fn main() {
                 _ => {}
             },
             "-v" | "--verbose" => verbose = true,
+            "--case" => only = iter.next().cloned(),
             file => files.push(file.to_owned()),
         }
     }
@@ -513,7 +537,10 @@ fn main() {
             .collect()
     };
 
-    let cases = cases();
+    let cases: Vec<Case> = cases()
+        .into_iter()
+        .filter(|c| only.as_deref().is_none_or(|part| c.name.contains(part)))
+        .collect();
     let mut table = Vec::new();
     for (file, reasoning) in models {
         let path = dir.join(&file);
