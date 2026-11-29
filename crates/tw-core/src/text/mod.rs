@@ -1,10 +1,10 @@
 //! Text: cleanup levels, writing styles, dictionary, snippets, the app,
 //! and the transcript → final text pipeline.
 
+pub mod command;
 mod developer;
 mod dictionary;
 mod fillers;
-pub mod command;
 pub mod pipeline;
 pub mod polish;
 mod snippets;

@@ -40,6 +40,8 @@ pub enum DictationMode {
     Hold,
     /// Started by double-tap, the hands-free shortcut or a pill click.
     HandsFree,
+    /// Command Mode: hold its shortcut and say what to change.
+    Command,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +49,8 @@ pub enum DictationMode {
 pub enum ProcessingStage {
     Transcribing,
     Polishing,
+    /// The language model is carrying out a Command Mode instruction.
+    Editing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +65,10 @@ pub enum NoticeKind {
     TimeLimitWarning,
     /// Polish ran out of time, so the text from before it was pasted.
     PolishTimedOut,
+    /// Command Mode ran out of time, so nothing was changed.
+    CommandTimedOut,
+    /// The Command Mode shortcut was pressed without a language model.
+    CommandNeedsModel,
     Error,
 }
 
