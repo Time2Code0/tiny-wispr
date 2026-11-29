@@ -6,13 +6,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
-use tw_core::groups::{self, AppGroup, GroupType};
+use tw_core::groups::{self, AppGroup};
 use tw_core::instructions::InstructionLayers;
 use tw_core::settings::Languages;
 use tw_core::text::count_words;
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::polish::PolishRequest;
-use tw_core::text::{AppInfo, CleanupLevel, WHISPER_PROMPT_BYTES, project_vocabulary};
+use tw_core::text::{AppInfo, WHISPER_PROMPT_BYTES, project_vocabulary};
 use tw_core::{CursorContext, Settings};
 use tw_stt::{SttError, TranscribeOptions};
 
@@ -157,7 +157,7 @@ pub fn instruction_layers(
 }
 
 fn developer_rules(settings: &Settings, group: &AppGroup) -> bool {
-    group.group_type == GroupType::Developer && settings.cleanup_level != CleanupLevel::None
+    pipeline::developer_rules(group.group_type, settings.cleanup_level)
 }
 
 /// Skill names for Developer groups above Cleanup level None, with the

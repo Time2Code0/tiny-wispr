@@ -131,7 +131,7 @@ pub fn prepare<'a>(raw: &str, ctx: &PipelineContext<'a>) -> Prepared<'a> {
         (text, spoken_commands, fillers_removed)
     };
     let (text, dictionary_fixes) = dictionary::apply(&text, ctx.dictionary);
-    let developer = developer_rules(ctx);
+    let developer = developer_rules(ctx.group_type, ctx.level);
     let (text, code, developer_commands) = if developer {
         let coded = developer::code(&text, &dictionary::proper_nouns(ctx.dictionary));
         let (coded, named) = project::name_files(coded, ctx.project_files);
@@ -219,7 +219,7 @@ impl Prepared<'_> {
                     .collect();
                 parts.join("\n\n")
             };
-            let marked = if developer_rules(ctx) {
+            let marked = if developer_rules(ctx.group_type, ctx.level) {
                 developer::finish_developer(&marked, ctx.dictionary)
             } else {
                 marked
@@ -239,10 +239,11 @@ impl Prepared<'_> {
     }
 }
 
-/// Spoken symbols, case commands and the finishing rules: Basic cleanup for
-/// the Developer Group type.
-fn developer_rules(ctx: &PipelineContext<'_>) -> bool {
-    ctx.group_type == GroupType::Developer && ctx.level != CleanupLevel::None
+/// Whether the developer rules run: spoken symbols, case commands, file and
+/// skill names and the finishing rules, in a Developer group above Cleanup
+/// level None.
+pub fn developer_rules(group_type: GroupType, level: CleanupLevel) -> bool {
+    group_type == GroupType::Developer && level != CleanupLevel::None
 }
 
 /// The whole pipeline without a language model.
