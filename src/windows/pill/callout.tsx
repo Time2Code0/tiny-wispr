@@ -2,16 +2,21 @@ import type { Hotkey, Notice } from "@/lib/ipc";
 
 import { useCallback } from "react";
 
-import { Alert02Icon, AlertCircleIcon } from "@hugeicons/core-free-icons";
+import {
+  Alert02Icon,
+  AlertCircleIcon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
 import { cn } from "cn";
 import { AnimatePresence, motion } from "motion/react";
 
+import { AppIcon } from "@/components/app-icon";
 import { ShortcutKeys } from "@/components/shortcut-keys";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 
 import { HIT_REGION } from "./hooks";
-import { noticeTone } from "./model";
+import { isLanding, noticeTone } from "./model";
 
 /** What shows above the capsule; at most one at a time. */
 export type Callout =
@@ -25,9 +30,18 @@ const SPRING_IN = {
   visualDuration: 0.3,
 } as const;
 const FADE_OUT = { duration: 0.12, ease: "easeIn" } as const;
+const BADGE_IN = {
+  bounce: 0.4,
+  delay: 0.08,
+  type: "spring",
+  visualDuration: 0.25,
+} as const;
 
 const CHIP =
   "pointer-events-auto flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border bg-background px-3 font-medium text-xs shadow-md";
+
+const LANDING_CARD =
+  "flex items-center gap-2 rounded-xl border bg-background font-medium text-foreground text-xs shadow-lg";
 
 function calloutKey(callout: Callout): string {
   switch (callout.kind) {
@@ -96,8 +110,61 @@ function CalloutBody({
         </p>
       );
     default:
-      return <NoticeCard notice={callout.notice} onAction={onAction} />;
+      return isLanding(callout.notice) ? (
+        <LandingCard notice={callout.notice} />
+      ) : (
+        <NoticeCard notice={callout.notice} onAction={onAction} />
+      );
   }
+}
+
+/**
+ * Where the text went: the app's icon with a check after a paste, or with
+ * "Copied to clipboard" when there was no text field. Nothing to click, so
+ * clicks pass through. The live region announces it.
+ */
+function LandingCard({ notice }: { notice: Notice }) {
+  const appId = notice.app?.id;
+  const icon = appId ? (
+    <AppIcon className="size-6 rounded-md" id={appId} />
+  ) : (
+    <span
+      aria-hidden="true"
+      className="block size-6 rounded-md border bg-background-muted"
+    />
+  );
+  if (notice.kind !== "landed") {
+    return (
+      <div
+        className={cn(LANDING_CARD, "py-1.5 ps-1.5 pe-3")}
+        data-slot="pill-landing"
+      >
+        {icon}
+        <p className="whitespace-nowrap">{notice.text}</p>
+      </div>
+    );
+  }
+  return (
+    <div
+      aria-label={notice.text}
+      className={cn(LANDING_CARD, "p-1.5")}
+      data-slot="pill-landing"
+      role="img"
+    >
+      <span className="relative shrink-0">
+        {icon}
+        <motion.span
+          animate={{ opacity: 1, scale: 1 }}
+          aria-hidden="true"
+          className="absolute -end-1 -bottom-1 flex size-3.5 items-center justify-center rounded-full bg-foreground text-background ring-2 ring-background"
+          initial={{ opacity: 0, scale: 0.5 }}
+          transition={BADGE_IN}
+        >
+          <Icon className="size-2.5" icon={Tick02Icon} strokeWidth={3} />
+        </motion.span>
+      </span>
+    </div>
+  );
 }
 
 function NoticeCard({

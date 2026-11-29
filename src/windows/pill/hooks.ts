@@ -1,10 +1,10 @@
-import type { DictationPhase, DictationState, Millis } from "@/lib/ipc";
+import type { DictationState, Millis } from "@/lib/ipc";
 
 import { useEffect, useRef, useState } from "react";
 
 import { setPillHitRegions } from "@/lib/ipc";
 
-import { hitRegions, SUCCESS_MS } from "./model";
+import { hitRegions, isLanding, SUCCESS_MS } from "./model";
 
 /** True once `on` has stayed true for `delayMs`; false as soon as it isn't. */
 export function useDelayedFlag(on: boolean, delayMs: number): boolean {
@@ -46,22 +46,30 @@ export function useElapsedMs(state: DictationState): number {
   return listening ? Math.max(0, now - startedAt) : 0;
 }
 
-/** True for a moment after a dictation finished without a notice. */
-export function useSuccessBeat(phase: DictationPhase): boolean {
+/** True for a moment after a dictation's text was inserted. */
+export function useSuccessBeat(state: DictationState): boolean {
+  const { phase } = state;
+  const landing = isLanding(state.notice);
   const previous = useRef(phase);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [success, setSuccess] = useState(false);
 
   useEffect(() => {
     const was = previous.current;
     previous.current = phase;
-    if (was !== "processing" || phase !== "idle") {
-      setSuccess(false);
+    // The Landing notice follows right after: the check keeps going.
+    if (phase === "notice" && (was !== "processing" || !landing)) {
       return;
     }
-    setSuccess(true);
-    const timer = setTimeout(() => setSuccess(false), SUCCESS_MS);
-    return () => clearTimeout(timer);
-  }, [phase]);
+    clearTimeout(timer.current);
+    const done = was === "processing" && (phase === "idle" || landing);
+    setSuccess(done);
+    if (done) {
+      timer.current = setTimeout(() => setSuccess(false), SUCCESS_MS);
+    }
+  }, [phase, landing]);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   return success;
 }

@@ -82,7 +82,7 @@ export function App() {
   const state = useDictationState();
   const { settings } = useSettings();
   const hiddenForNow = useHiddenUntil(settings?.pillHiddenUntil ?? null);
-  const success = useSuccessBeat(state.phase);
+  const success = useSuccessBeat(state);
   const elapsedMs = useElapsedMs(state);
   const [hovered, setHovered] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);

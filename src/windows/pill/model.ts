@@ -71,6 +71,9 @@ export function capsuleView({
     case "processing":
       return "processing";
     case "notice":
+      if (success && isLanding(state.notice)) {
+        return "success";
+      }
       return hovered ? "hover" : "idle";
     default:
       if (success) {
@@ -104,6 +107,11 @@ export function formatElapsed(ms: number): string {
     return `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`;
   }
   return `${minutes}:${seconds}`;
+}
+
+/** The Landing notice or "Copied to clipboard": where the text went. */
+export function isLanding(notice: Notice | null): boolean {
+  return notice?.kind === "landed" || notice?.kind === "copied";
 }
 
 export type NoticeTone = "neutral" | "warning" | "error";
@@ -163,6 +171,9 @@ export function announcement(state: DictationState): string {
     case "processing":
       return stageLabel(state);
     case "notice":
+      if (state.notice?.kind === "copied" && state.notice.app) {
+        return `${state.notice.text}. No text field in ${state.notice.app.name}`;
+      }
       return state.notice?.text ?? "";
     default:
       return "";

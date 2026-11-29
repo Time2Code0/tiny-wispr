@@ -30,6 +30,7 @@ const NOTICES: [NoticeKind, string][] = [
   ["polishTimedOut", "Polish took too long"],
   ["commandTimedOut", "Command took too long"],
   ["commandNeedsModel", "Command needs a model"],
+  ["copied", "Copied to clipboard"],
   ["error", "Error"],
 ];
 
@@ -228,6 +229,16 @@ function Controls({
       label,
       (mock) => mock.notice(kind),
     ]),
+    [
+      "Landing notice",
+      (mock) => {
+        mock.setPhase("processing");
+        setTimeout(() => {
+          mock.setPhase("idle");
+          mock.notice("landed");
+        }, SUCCESS_AFTER_MS);
+      },
+    ],
     [
       "19-minute warning",
       (mock) => {
