@@ -184,8 +184,8 @@ fn group_type_rule(group_type: GroupType) -> &'static str {
         GroupType::Email => "- The text is an email.",
         GroupType::Writing => "- The text is for a document.",
         GroupType::Developer => {
-            "- The text goes into a terminal, code editor or AI tool, as a command or a prompt. \
-Start in lowercase (names keep their capitals), don't end with a period, use straight quotes, \
+            "- The text goes into a terminal, code editor or AI tool, as a command or a prompt \
+for someone else: keep every request and question in it. Start in lowercase (names keep their capitals), don't end with a period, use straight quotes, \
 and keep commands, file names and code exactly as written."
         }
     }
