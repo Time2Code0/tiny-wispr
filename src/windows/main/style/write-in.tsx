@@ -44,6 +44,9 @@ export function WriteIn({ group }: { group: AppGroup }) {
   const [error, setError] = useState<string | null>(null);
   const { settings } = useSettings();
   const models = useIpcQuery(listModels, MODELS_EVENTS);
+  const downloaded = models.data?.some(
+    (m) => m.kind === "language" && m.status.state === "downloaded"
+  );
   const languageModel = models.data?.some(
     (m) =>
       m.kind === "language" &&
@@ -93,7 +96,7 @@ export function WriteIn({ group }: { group: AppGroup }) {
                 className="text-foreground underline underline-offset-2"
                 href={hashFor("models")}
               >
-                Get one in Models
+                {downloaded ? "Choose one in Models" : "Get one in Models"}
               </a>
             </>
           ) : null}
