@@ -230,11 +230,31 @@ const BUILT_IN_APPS: readonly {
     ids: ["com.exafunction.windsurf", "windsurf"],
     name: "Windsurf",
   },
+  {
+    group: "developer-tools",
+    ids: ["com.t3tools.t3code", "t3 code", "t3code"],
+    name: "T3 Code",
+  },
+  {
+    group: "developer-tools",
+    ids: ["com.anthropic.claudefordesktop", "claude"],
+    name: "Claude",
+  },
+  {
+    group: "developer-tools",
+    ids: ["com.openai.chat", "chatgpt"],
+    name: "ChatGPT",
+  },
+  {
+    group: "developer-tools",
+    ids: ["com.openai.codex", "codex"],
+    name: "Codex",
+  },
   { group: "developer-tools", ids: ["com.apple.terminal"], name: "Terminal" },
   { group: "developer-tools", ids: ["com.googlecode.iterm2"], name: "iTerm2" },
   {
     group: "developer-tools",
-    ids: ["dev.warp.warp-stable", "warp"],
+    ids: ["dev.warp.warp-stable", "warp", "dev.warp.warp"],
     name: "Warp",
   },
   {
@@ -254,9 +274,20 @@ const BUILT_IN_APPS: readonly {
   },
   {
     group: "developer-tools",
+    ids: ["com.github.wez.wezterm", "wezterm-gui", "org.wezfurlong.wezterm"],
+    name: "WezTerm",
+  },
+  {
+    group: "developer-tools",
     ids: ["windowsterminal"],
     name: "Windows Terminal",
   },
+  {
+    group: "developer-tools",
+    ids: ["powershell", "pwsh"],
+    name: "PowerShell",
+  },
+  { group: "developer-tools", ids: ["cmd"], name: "Command Prompt" },
   {
     group: "developer-tools",
     ids: ["gnome-terminal-server"],
