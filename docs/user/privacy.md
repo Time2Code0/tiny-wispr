@@ -65,6 +65,10 @@ For each dictation, Tiny Wispr reads the text field you're dictating into: up to
 
 On macOS this uses the Accessibility permission you already gave for pasting; without it, nothing is read and the app asks for nothing. On Windows it uses UI Automation and on Linux (X11) AT-SPI. Apps that don't report their fields give no text, and dictation works as before.
 
+## Project file names
+
+In a Developer group (Developer tools by default) with **Use project file names** on, Tiny Wispr finds the project folder the terminal or code editor in front is working in, and reads the names of its files, never what's in them. It reads the working directories of the app's own processes, the editor's list of open folders, and, when Accessibility is already granted, the title of the focused window. It lists the files with `git ls-files` (tracked files and new ones that aren't ignored), or without Git by walking the folder, skipping hidden folders and folders like `node_modules` and `target`, up to 20,000 names. The names stay in memory, are read again after 30 seconds when you dictate, and are never saved or sent anywhere. Turn it off per group on the Style page.
+
 ## The frontmost app
 
 The app also reads the name of the frontmost app, which needs no permission, to choose a writing style. That name is saved in your history entry.

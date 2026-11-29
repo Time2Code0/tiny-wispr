@@ -15,6 +15,7 @@ Two rules from the crate's docs:
 | Insert (paste, type) | Pasteboard + posted key events | Win32 clipboard + `SendInput` | `arboard` + XTEST | Not possible (`Unsupported`) |
 | Frontmost app | NSWorkspace | Foreground window exe | `_NET_ACTIVE_WINDOW`, `WM_CLASS` | `None` |
 | Focused field | Accessibility (only when already granted) | UI Automation | AT-SPI | Unknown |
+| Project | libproc working directories, editor `storage.json`, window title (Accessibility, only when granted) | `None` | `None` | `None` |
 | Permissions | Microphone, Accessibility, Input Monitoring | None (microphone toggle in settings) | None | None |
 | Launch at login | `SMAppService.mainApp` (needs a bundled `.app`) | `Run` registry key | XDG autostart entry | same |
 
@@ -96,6 +97,22 @@ It never prompts and is never stored. The dictation runtime reads it once per Di
 "No" is reported only where typing clearly can't land, so an app that describes its fields oddly still gets the paste. macOS checks `AXIsProcessTrusted()` first and answers unknown without the grant, which never shows the system dialog. Apps that don't implement the accessibility APIs (some Electron apps until a screen reader turns them on, games, many terminals on Windows) answer unknown or give no text.
 
 Not exercised live yet: the readers were tested through their pure parts and the runtime's stand-in. Windows and Linux are checked by `cargo clippy --target`.
+
+## Project (`project.rs`)
+
+`project::find(app)` returns the Project folder of a terminal or VS Code-family editor in front, or `None`. On macOS (`macos/project.rs`) it lists every process (`proc_listallpids`, `PROC_PIDTBSDINFO` for the parent), takes the processes under the app (for iTerm2 also under its `iTermServer` processes, which aren't its children), reads each one's working directory (`PROC_PIDVNODEPATHINFO`; no permission for this user's processes) and maps each to its Project with `root_for`: the nearest folder with a `.git`, else the folder itself, never the home folder, a folder above it or `/`. Then:
+
+- Terminals (`groups::is_terminal`): `pick` uses a path in the focused window's title if there is one, else the candidates whose folder name is a word in the title, else the only candidate. Several left means no Project.
+- VS Code, Insiders, Cursor and Windsurf: the folder name from the title (`editor_folder_name`, the part after the last " — "), matched against the candidates' names, else against the folders in `~/Library/Application Support/<editor>/User/globalStorage/storage.json` (`editor_folders`).
+- Everything else, T3 Code included, has no Project: T3 Code runs agents in many worktrees and doesn't expose the open one.
+
+The window title comes from `AXFocusedWindow` → `AXTitle` with a 250 ms timeout, only when `AXIsProcessTrusted()`; without the grant the title is unknown and nothing prompts. Windows and Linux return `None` for now.
+
+`project::file_names(root)` lists the files relative to the root, `/` between folders, never opening one: `git ls-files -z --cached --others --exclude-standard` when there's a `.git` (2 s timeout), else a walk that skips hidden folders and `SKIPPED` (`node_modules`, `target`, `dist` …), at most 12 folders deep. Both stop at `MAX_FILES` (20,000).
+
+`project::Projects` caches both and does the work on its own thread: `files(app)` returns the names from the app's last lookup at once and starts a new one (one at a time). A Project's names are read again when they are older than 30 seconds. The runtime calls it when capture starts, so the first lookup runs while the user speaks, and again before transcription (`Desktop::project_files`).
+
+Exercised live: reading a child process's working directory and the Git and walk listings, in the crate's tests. Not exercised live: the window title and real terminal and editor processes, which need Accessibility and those apps in front.
 
 ## Launch at login (`autostart.rs`)
 

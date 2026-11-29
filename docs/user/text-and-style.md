@@ -113,6 +113,24 @@ Case commands turn the words after them into one identifier, up to the next punc
 
 "Rename camel case user id to camel case account id" gives `rename userId to accountId`. A case command with no word after it ("write it in all caps") stays as words.
 
+### File names from your project
+
+When the app in front is a terminal (Terminal, iTerm2, Ghostty, Warp, kitty, Alacritty, WezTerm) or VS Code, Cursor or Windsurf, Tiny Wispr finds the project folder you're working in and uses its file names to spell the file names you say:
+
+| Say | Get |
+| --- | --- |
+| fix ipc types dot ts | `fix ipcTypes.ts` |
+| open readme dot md | `open README.md` |
+| look at main dot tsx | `look @src/main.tsx`, when only one file has that name |
+| at index dot ts | `@index.ts`, when several files have that name |
+| look at docker file | `look @Dockerfile` |
+
+A spoken name is matched loosely: spaces, symbols and capitals don't count, and a letter or two may differ ("lip dot rs" finds `lib.rs`), a little more when the words sound alike. It is matched only against file names that really are in the project, with the same extension, and the result always has the file's own spelling, so nothing is made up. Plain words become a file name only after "at" or when you say a symbol ("dot", "slash"), so "the docker file is old" stays as it is. If two files are equally close, the words stay as you said them. Your dictionary still matches exactly. The project's file names with capitals, dashes or underscores are also given to Whisper and to the language model as names to keep.
+
+The project is the folder with a `.git` around the terminal's working directory, or the folder named in the editor's window title; with several terminal tabs in different folders, the window title decides, and if it doesn't say, there's no project. Your home folder is never a project. T3 Code isn't supported: it works in many folders at once and doesn't tell other apps which one is open. The first dictation in a new project may come before its file names are read.
+
+To turn this off for a group, switch off **Use project file names** on its card on the Style page.
+
 The text in a Developer group also starts in lowercase (words in your dictionary keep their capitals), has no final period and uses straight quotes, so commands and prompts aren't mangled. With a language model, the code reaches the model as a placeholder it can't change, and the model is told to keep every request and question, since what you dictate into an agent is meant for the agent.
 
 Pasting into a terminal (Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm, Windows Terminal, PowerShell, Command Prompt, GNOME Terminal, Konsole) never ends with a line break, so a dictation never runs a command. Text with a line break or more than 100 characters is always pasted rather than typed, so it arrives as one paste. This holds in whichever group you put the terminal.
