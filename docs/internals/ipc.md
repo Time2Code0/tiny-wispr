@@ -89,6 +89,8 @@ __tinyWisprMock.setPhase("listening", { mode: "handsFree", elapsedMs: 60000 })
 __tinyWisprMock.setPhase("processing", { stage: "polishing" })
 __tinyWisprMock.setPhase("processing", { mode: "command", stage: "editing" })  // cancel_dictation then shows "Command cancelled"
 __tinyWisprMock.notice("cancelled")          // a pill notice
+__tinyWisprMock.notice("landed")             // the Landing notice, for the last history entry's app (also after each mock paste while landingNotice is on)
+__tinyWisprMock.notice("copied")             // "Copied to clipboard" with that app's icon
 __tinyWisprMock.slowPolish(true)             // Polish never answers: it times out, or Esc / ✕ skips it
 __tinyWisprMock.level(0.8)                   // fixed input level, null for simulated speech
 __tinyWisprMock.listener("secureInput")      // listener banner states

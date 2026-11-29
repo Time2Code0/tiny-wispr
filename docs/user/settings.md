@@ -40,6 +40,7 @@ By default Whisper detects the language of every dictation. Turn auto-detect off
 | --- | --- | --- |
 | Launch at login | Off | Start Tiny Wispr in the background when you log in, with no window open. Also offered on the last setup step. It follows the system's login items, so removing Tiny Wispr there turns this off. On macOS, if System Settings asks you to allow it, Tiny Wispr opens Login Items for you. |
 | Show the pill at all times | On | When off, the pill only appears while you dictate. |
+| Landing notice | On | After each paste, the pill shows the icon of the app that got your text for about 1.5 seconds. When off, it shows nothing; **Copied to clipboard** still shows when there was no text field. |
 | Sounds | On | A soft sound when the microphone starts and stops. |
 | Show in Dock | On | macOS only. When off, Tiny Wispr lives in the menu bar. |
 | Theme | System | System, Light or Dark. The pill is always dark. |
