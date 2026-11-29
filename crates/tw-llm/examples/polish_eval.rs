@@ -247,7 +247,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             name: "cursor context: spells a name like the text around it",
-            input: "So I talked to shivani about the rollout and she's fine with Friday.",
+            input: "So I talked to Shivani about the rollout and she's fine with Friday.",
             must: &["Shivaani", "rollout", "Friday"],
             must_not: &["notes", "Kubernetes", "Amelia"],
             around_cursor: Some((
