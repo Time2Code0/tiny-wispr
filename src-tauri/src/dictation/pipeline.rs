@@ -87,6 +87,7 @@ pub fn process(
         dictionary: &dictionary,
         snippets: &snippets,
         project_files: files,
+        skill_names: &[],
     };
     let (text, fixes) = format(
         deps.polisher.as_ref(),

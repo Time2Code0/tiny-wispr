@@ -351,6 +351,7 @@ impl Job {
             dictionary: &dictionary,
             snippets: &snippets,
             project_files: &[],
+            skill_names: &[],
         };
         let mut texts = Vec::with_capacity(paragraphs.len());
         let mut fixes = 0;
