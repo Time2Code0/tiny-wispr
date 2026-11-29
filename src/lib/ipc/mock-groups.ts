@@ -8,6 +8,8 @@ import type {
   WritingStyle,
 } from "./types";
 
+import { isLanguage } from "@/lib/languages";
+
 import { IpcError } from "./errors";
 
 /** Mirrors `tw_core::groups`: the built-in groups and apps, and the rules for
@@ -331,6 +333,7 @@ function resolve(
     name: group.name,
     style: change?.style ?? group.style,
     useProjectNames: change?.useProjectNames ?? true,
+    writeIn: changes.writeIn?.[group.id] ?? null,
   };
 }
 
@@ -455,10 +458,24 @@ export function mockIcon(id: string): string | null {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+/** `changes` with `writeIn`, left out when empty like the Rust side. */
+function withWriteIn(
+  changes: AppGroupChanges,
+  writeIn: Record<string, string>
+): AppGroupChanges {
+  const { writeIn: _, ...rest } = changes;
+  return Object.keys(writeIn).length === 0 ? rest : { ...rest, writeIn };
+}
+
 /** Mirrors `AppGroupChanges::restore_defaults`. */
 export function restoreDefaults(changes: AppGroupChanges): AppGroupChanges {
+  const writeIn = Object.fromEntries(
+    Object.entries(changes.writeIn ?? {}).filter(
+      ([id]) => !BUILT_IN_GROUPS.some((g) => g.id === id)
+    )
+  );
   return {
-    ...changes,
+    ...withWriteIn(changes, writeIn),
     apps: Object.fromEntries(
       Object.entries(changes.apps).filter(([key]) => !builtInApp(key))
     ),
@@ -477,6 +494,18 @@ export function updateGroup(
   update: AppGroupUpdate
 ): AppGroupChanges {
   const group = findGroup(id);
+  const writeIn = { ...changes.writeIn };
+  if (typeof update.writeIn === "string") {
+    if (!isLanguage(update.writeIn)) {
+      throw new IpcError(
+        "invalidInput",
+        "Tiny Wispr doesn't know that language"
+      );
+    }
+    writeIn[id] = update.writeIn;
+  } else if (update.writeIn === null) {
+    delete writeIn[id];
+  }
   const before = changes.groups[id];
   const style = update.style ?? before?.style;
   const useProjectNames = update.useProjectNames ?? before?.useProjectNames;
@@ -490,7 +519,7 @@ export function updateGroup(
   } else {
     groups[id] = change;
   }
-  return { ...changes, groups };
+  return { ...withWriteIn(changes, writeIn), groups };
 }
 
 /** The per-category styles settings stored before App groups. */

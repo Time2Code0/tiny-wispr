@@ -90,6 +90,9 @@ export interface AppGroup {
   style: WritingStyle;
   /** Developer groups only: spell spoken file names from the Project. */
   useProjectNames: boolean;
+  /** The language Polish writes in, as an ISO code. `null`: the language
+   * the user speaks. */
+  writeIn: string | null;
 }
 
 export interface GroupChange {
@@ -110,12 +113,16 @@ export interface AppPlacement {
 export interface AppGroupChanges {
   apps: Record<string, AppPlacement>;
   groups: Record<string, GroupChange>;
+  /** The "Write in" language by group id, for groups that chose one. */
+  writeIn?: Record<string, string>;
 }
 
 /** Argument of `update_app_group`; absent fields are left alone. */
 export interface AppGroupUpdate {
   style?: WritingStyle;
   useProjectNames?: boolean;
+  /** `null` sets the language the user speaks. */
+  writeIn?: string | null;
 }
 
 export interface AppInfo {

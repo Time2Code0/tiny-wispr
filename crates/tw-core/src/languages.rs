@@ -1,5 +1,5 @@
 //! The languages Whisper's multilingual models know, by name. The frontend
-//! keeps the same table in `src/windows/main/settings/languages.ts`.
+//! keeps the same table in `src/lib/languages.ts`.
 
 /// ISO 639-1 code (whisper.cpp's code where there is none) and English name.
 pub const LANGUAGES: &[(&str, &str)] = &[

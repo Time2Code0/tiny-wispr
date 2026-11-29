@@ -52,6 +52,7 @@ import {
   STYLES,
   styleSample,
 } from "../style/styles";
+import { WriteIn } from "../style/write-in";
 import { YourInstructions } from "../style/your-instructions";
 import { useSavedSettings } from "../use-saved-settings";
 
@@ -155,6 +156,7 @@ function GroupCard({
           />
         </div>
       ) : null}
+      <WriteIn group={group} />
       {group.id === OTHER_GROUP_ID ? (
         <p className="text-pretty text-foreground-muted text-xs">
           Every app that isn't in another group.
