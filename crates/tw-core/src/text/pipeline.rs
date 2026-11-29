@@ -475,6 +475,7 @@ mod tests {
             placeholders: vec![],
             cursor_context: None,
             instructions: Default::default(),
+            write_in: None,
             reasoning_model: false,
         }
     }

@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use tw_core::text::command::{CommandRequest, build_command_prompt, command_output};
 use tw_core::text::polish::{
-    ChatPrompt, PolishRequest, RejectReason, build_prompt, check_placeholders, is_acceptable,
-    sanitize_output, should_polish, split_for_polish,
+    ChatPrompt, PolishRequest, RejectReason, build_prompt, check_answer, sanitize_output,
+    should_polish, split_for_polish,
 };
 
 use crate::client::{CancelHandle, LlmClient, LlmError};
@@ -211,8 +211,7 @@ impl LlmPolisher {
             state.last_used = Instant::now();
             let done = done?;
             let text = sanitize_output(&done.text);
-            let checked = is_acceptable(chunk, &text, request.level)
-                .and_then(|()| check_placeholders(&piece.placeholders, &text));
+            let checked = check_answer(chunk, &text, &piece);
             match checked {
                 Ok(()) => parts.push(text),
                 Err(reason) => {
@@ -376,6 +375,7 @@ mod tests {
             placeholders: vec![],
             cursor_context: None,
             instructions: Default::default(),
+            write_in: None,
             reasoning_model: false,
         }
     }
@@ -413,6 +413,7 @@ mod tests {
             group_type: GroupType::Writing,
             vocabulary: vec![],
             instructions: Default::default(),
+            write_in: None,
             reasoning_model: false,
         };
         assert!(matches!(

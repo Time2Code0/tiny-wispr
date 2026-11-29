@@ -232,6 +232,7 @@ pub fn format(
         placeholders: Vec::new(),
         instructions: polish.instructions,
         cursor_context: polish.cursor_context,
+        write_in: None,
         reasoning_model: false,
     };
     let requests = prepared.requests(&base);

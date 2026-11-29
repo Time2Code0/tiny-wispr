@@ -516,6 +516,7 @@ fn run_command_case(polisher: &LlmPolisher, case: &CommandCase) -> (bool, String
             user: case.instructions.into(),
             ..InstructionLayers::default()
         },
+        write_in: None,
         reasoning_model: false,
     };
     match polisher.command(&request) {
@@ -616,6 +617,7 @@ fn run_case(polisher: &LlmPolisher, case: &Case, level: CleanupLevel) -> Outcome
             user: case.instructions.into(),
             ..InstructionLayers::default()
         },
+        write_in: None,
         reasoning_model: false,
     };
     let fail = |detail: String| Outcome {

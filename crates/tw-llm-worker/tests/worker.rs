@@ -333,6 +333,7 @@ fn polisher_cleans_text_and_unloads_when_idle() {
         placeholders: vec![],
         cursor_context: None,
         instructions: Default::default(),
+        write_in: None,
         reasoning_model: false,
     };
     let first = polisher.polish_timed(&request).unwrap();
@@ -365,6 +366,7 @@ fn polisher_translates_a_selection_by_command() {
         group_type: GroupType::Writing,
         vocabulary: vec![],
         instructions: Default::default(),
+        write_in: None,
         reasoning_model: false,
     };
     let text = polisher.command(&request).unwrap();
@@ -386,6 +388,7 @@ fn a_cancel_that_lands_before_the_request_starts_is_kept() {
         group_type: GroupType::Writing,
         vocabulary: vec![],
         instructions: Default::default(),
+        write_in: None,
         reasoning_model: false,
     };
     // The runtime sets the job's flag, then cancels: here both happen
@@ -406,6 +409,7 @@ fn a_cancel_that_lands_before_the_request_starts_is_kept() {
         placeholders: vec![],
         instructions: Default::default(),
         cursor_context: None,
+        write_in: None,
         reasoning_model: false,
     };
     assert!(matches!(
