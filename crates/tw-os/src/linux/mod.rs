@@ -2,6 +2,7 @@
 //! no synthetic input, so the listener and insertion return `Unsupported`
 //! there; only the clipboard fallback works.
 
+pub(crate) mod focus;
 pub(crate) mod insert;
 pub(crate) mod keys;
 

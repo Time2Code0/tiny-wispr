@@ -80,6 +80,21 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub(crate) fn AXIsProcessTrusted() -> bool;
     pub(crate) fn AXIsProcessTrustedWithOptions(options: CfRef) -> bool;
+    pub(crate) fn AXUIElementCreateSystemWide() -> CfRef;
+    pub(crate) fn AXUIElementSetMessagingTimeout(element: CfRef, seconds: f32) -> i32;
+    pub(crate) fn AXUIElementCopyAttributeValue(
+        element: CfRef,
+        attribute: CfRef,
+        value: *mut CfRef,
+    ) -> i32;
+    pub(crate) fn AXUIElementCopyParameterizedAttributeValue(
+        element: CfRef,
+        attribute: CfRef,
+        parameter: CfRef,
+        value: *mut CfRef,
+    ) -> i32;
+    pub(crate) fn AXValueCreate(kind: u32, value: *const c_void) -> CfRef;
+    pub(crate) fn AXValueGetValue(value: CfRef, kind: u32, out: *mut c_void) -> bool;
     pub(crate) static kAXTrustedCheckOptionPrompt: CfRef;
 }
 
@@ -108,6 +123,19 @@ unsafe extern "C" {
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     pub(crate) fn CFRetain(value: CfRef) -> CfRef;
+    pub(crate) fn CFGetTypeID(value: CfRef) -> usize;
+    pub(crate) fn CFStringGetTypeID() -> usize;
+    pub(crate) fn CFNumberGetTypeID() -> usize;
+    pub(crate) fn CFNumberGetValue(number: CfRef, kind: isize, out: *mut c_void) -> bool;
+    pub(crate) fn CFStringCreateWithBytes(
+        allocator: CfRef,
+        bytes: *const u8,
+        len: isize,
+        encoding: u32,
+        external: bool,
+    ) -> CfRef;
+    pub(crate) fn CFStringGetLength(string: CfRef) -> isize;
+    pub(crate) fn CFStringGetCharacters(string: CfRef, range: CFRange, out: *mut u16);
     pub(crate) fn CFRelease(value: CfRef);
     pub(crate) fn CFDataGetBytePtr(data: CfRef) -> *const u8;
     pub(crate) fn CFDictionaryCreate(
@@ -145,6 +173,13 @@ unsafe extern "C" {
     pub(crate) fn CFRunLoopTimerInvalidate(timer: *mut c_void);
     pub(crate) fn CFAbsoluteTimeGetCurrent() -> f64;
     pub(crate) static kCFRunLoopCommonModes: CfRef;
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CFRange {
+    pub(crate) location: isize,
+    pub(crate) length: isize,
 }
 
 /// A retained CoreFoundation object, released on drop.

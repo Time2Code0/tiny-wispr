@@ -56,6 +56,8 @@ objc2-service-management = { version = "0.3.2", default-features = false, featur
 ] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_UI_Accessibility"] }
+windows-core = "0.62.2"
 windows-sys = { version = "0.61.2", features = [
   "Win32_Foundation",
   "Win32_Globalization",
@@ -74,6 +76,8 @@ windows-sys = { version = "0.61.2", features = [
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 arboard = { version = "3.7.0", default-features = false }
 x11rb = { version = "0.14.0", features = ["xinput", "xtest"] }
+serde.workspace = true
+zbus = "5.19.0"
 
 [lints]
 workspace = true

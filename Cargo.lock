@@ -5312,11 +5312,15 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-service-management",
+ "serde",
  "thiserror 2.0.21",
  "tracing",
  "tw-core",
+ "windows",
+ "windows-core",
  "windows-sys 0.61.2",
  "x11rb 0.14.0",
+ "zbus",
 ]
 
 [[package]]
