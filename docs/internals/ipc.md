@@ -87,6 +87,7 @@ Add the name constant in `events.rs`, a payload type, call `events::emit(&app, N
 ```js
 __tinyWisprMock.setPhase("listening", { mode: "handsFree", elapsedMs: 60000 })
 __tinyWisprMock.setPhase("processing", { stage: "polishing" })
+__tinyWisprMock.setPhase("processing", { mode: "command", stage: "editing" })  // cancel_dictation then shows "Command cancelled"
 __tinyWisprMock.notice("cancelled")          // a pill notice
 __tinyWisprMock.slowPolish(true)             // Polish never answers: it times out, or Esc / ✕ skips it
 __tinyWisprMock.level(0.8)                   // fixed input level, null for simulated speech
