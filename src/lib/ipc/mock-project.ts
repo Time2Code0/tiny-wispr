@@ -218,12 +218,12 @@ function findFile(paths: readonly string[], phrase: string): FileMatch | null {
   };
 }
 
-interface Unit {
+export interface Unit {
   kind: "word" | "code" | "space" | "other";
   text: string;
 }
 
-function units(text: string): Unit[] {
+export function units(text: string): Unit[] {
   const out: Unit[] = [];
   for (const chunk of text.split(SPACE_RUNS)) {
     if (chunk === "") {
@@ -255,7 +255,7 @@ const isPart = (u: Unit | undefined) =>
 const isAt = (u: Unit | undefined) =>
   u?.kind === "word" && u.text.toLowerCase() === "at";
 
-interface Span {
+export interface Span {
   distance: number;
   end: number;
   start: number;
@@ -322,7 +322,7 @@ function spansAt(all: Unit[], start: number, paths: readonly string[]): Span[] {
 }
 
 /** The closest matches first, then the longest; no two overlap. */
-function choose(spans: Span[], length: number): Map<number, Span> {
+export function choose(spans: Span[], length: number): Map<number, Span> {
   spans.sort(
     (a, b) => a.distance - b.distance || b.words - a.words || a.start - b.start
   );
