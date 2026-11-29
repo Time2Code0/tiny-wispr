@@ -313,6 +313,23 @@ fn cases() -> Vec<Case> {
             ..Case::default()
         },
         Case {
+            name: "developer: code stays as placeholders",
+            input: "Um, can you open [[1]] and, uh, rename [[2]] to [[3]] in there please.",
+            must: &["open", "rename"],
+            must_not: &["um", "uh"],
+            placeholders: &["[[1]]", "[[2]]", "[[3]]"],
+            group_type: Some(GroupType::Developer),
+            ..Case::default()
+        },
+        Case {
+            name: "developer: prompt to an agent",
+            input: "So the test for the parser is failing, it's the one that handles, like, nested quotes, can you fix it.",
+            must: &["parser", "nested quotes", "fix"],
+            must_not: &["\u{201C}", "\u{201D}", "like,"],
+            group_type: Some(GroupType::Developer),
+            ..Case::default()
+        },
+        Case {
             name: "instructions: British spelling",
             input: "I really like the color of the new logo, it's my favorite part of the whole design.",
             must: &["colour", "favourite", "logo"],

@@ -175,10 +175,26 @@ struct BuiltInApp {
     group: &'static str,
     name: &'static str,
     ids: &'static [&'static str],
+    /// Pasting here must never run a command (terminal-safe paste).
+    terminal: bool,
 }
 
 const fn app(group: &'static str, name: &'static str, ids: &'static [&'static str]) -> BuiltInApp {
-    BuiltInApp { group, name, ids }
+    BuiltInApp {
+        group,
+        name,
+        ids,
+        terminal: false,
+    }
+}
+
+const fn terminal(name: &'static str, ids: &'static [&'static str]) -> BuiltInApp {
+    BuiltInApp {
+        group: DEVELOPER_TOOLS_ID,
+        name,
+        ids,
+        terminal: true,
+    }
 }
 
 const P: &str = PERSONAL_MESSAGES_ID;
@@ -294,15 +310,29 @@ const BUILT_IN_APPS: &[BuiltInApp] = &[
     app(D, "CLion", &["com.jetbrains.clion"]),
     app(D, "Sublime Text", &["com.sublimetext.4", "sublime_text"]),
     app(D, "Windsurf", &["com.exafunction.windsurf", "windsurf"]),
-    app(D, "Terminal", &["com.apple.terminal"]),
-    app(D, "iTerm2", &["com.googlecode.iterm2"]),
-    app(D, "Warp", &["dev.warp.warp-stable", "warp"]),
-    app(D, "Ghostty", &["com.mitchellh.ghostty", "ghostty"]),
-    app(D, "kitty", &["net.kovidgoyal.kitty", "kitty"]),
-    app(D, "Alacritty", &["io.alacritty", "alacritty"]),
-    app(D, "Windows Terminal", &["windowsterminal"]),
-    app(D, "GNOME Terminal", &["gnome-terminal-server"]),
-    app(D, "Konsole", &["konsole"]),
+    app(D, "T3 Code", &["com.t3tools.t3code", "t3 code", "t3code"]),
+    app(D, "Claude", &["com.anthropic.claudefordesktop", "claude"]),
+    app(D, "ChatGPT", &["com.openai.chat", "chatgpt"]),
+    app(D, "Codex", &["com.openai.codex", "codex"]),
+    terminal("Terminal", &["com.apple.terminal"]),
+    terminal("iTerm2", &["com.googlecode.iterm2"]),
+    terminal("Warp", &["dev.warp.warp-stable", "warp", "dev.warp.warp"]),
+    terminal("Ghostty", &["com.mitchellh.ghostty", "ghostty"]),
+    terminal("kitty", &["net.kovidgoyal.kitty", "kitty"]),
+    terminal("Alacritty", &["io.alacritty", "alacritty"]),
+    terminal(
+        "WezTerm",
+        &[
+            "com.github.wez.wezterm",
+            "wezterm-gui",
+            "org.wezfurlong.wezterm",
+        ],
+    ),
+    terminal("Windows Terminal", &["windowsterminal"]),
+    terminal("PowerShell", &["powershell", "pwsh"]),
+    terminal("Command Prompt", &["cmd"]),
+    terminal("GNOME Terminal", &["gnome-terminal-server"]),
+    terminal("Konsole", &["konsole"]),
 ];
 
 impl AppGroupChanges {
@@ -408,6 +438,13 @@ fn built_in_app(key: &str) -> Option<&'static BuiltInApp> {
     BUILT_IN_APPS.iter().find(|app| app.ids.contains(&key))
 }
 
+/// A terminal the app knows, wherever the user put it: a pasted line break
+/// there would run a command.
+pub fn is_terminal(id: Option<&str>) -> bool {
+    id.and_then(|id| built_in_app(&app_key(id)))
+        .is_some_and(|app| app.terminal)
+}
+
 fn resolve(group: &BuiltInGroup, changes: &AppGroupChanges) -> AppGroup {
     let change = changes.groups.get(group.id).copied().unwrap_or_default();
     let apps = if group.id == OTHER_GROUP_ID {
@@ -509,6 +546,29 @@ mod tests {
             (Some("com.microsoft.VSCode"), "Code", DEVELOPER_TOOLS_ID),
             (Some("com.mitchellh.ghostty"), "Ghostty", DEVELOPER_TOOLS_ID),
             (Some("WindowsTerminal.exe"), "Terminal", DEVELOPER_TOOLS_ID),
+            (Some("com.t3tools.t3code"), "T3 Code", DEVELOPER_TOOLS_ID),
+            (Some("T3 Code.exe"), "T3 Code", DEVELOPER_TOOLS_ID),
+            (
+                Some("com.anthropic.claudefordesktop"),
+                "Claude",
+                DEVELOPER_TOOLS_ID,
+            ),
+            (Some("claude.exe"), "Claude", DEVELOPER_TOOLS_ID),
+            (Some("com.openai.chat"), "ChatGPT", DEVELOPER_TOOLS_ID),
+            (Some("ChatGPT.exe"), "ChatGPT", DEVELOPER_TOOLS_ID),
+            (Some("com.openai.codex"), "Codex", DEVELOPER_TOOLS_ID),
+            (Some("Codex.exe"), "Codex", DEVELOPER_TOOLS_ID),
+            (Some("dev.warp.Warp-Stable"), "Warp", DEVELOPER_TOOLS_ID),
+            (Some("com.googlecode.iterm2"), "iTerm2", DEVELOPER_TOOLS_ID),
+            (Some("com.apple.Terminal"), "Terminal", DEVELOPER_TOOLS_ID),
+            (Some("Cursor.exe"), "Cursor", DEVELOPER_TOOLS_ID),
+            (Some("Code.exe"), "Code", DEVELOPER_TOOLS_ID),
+            (Some("pwsh.exe"), "PowerShell", DEVELOPER_TOOLS_ID),
+            (
+                Some("org.wezfurlong.wezterm"),
+                "WezTerm",
+                DEVELOPER_TOOLS_ID,
+            ),
             (Some("com.apple.Notes"), "Notes", OTHER_GROUP_ID),
             (Some("firefox"), "Firefox", OTHER_GROUP_ID),
             // Unknown id: the display name decides.
@@ -791,6 +851,35 @@ mod tests {
             serde_json::from_str::<AppGroupChanges>(r#"{"groups":{}}"#).unwrap(),
             AppGroupChanges::default()
         );
+    }
+
+    #[test]
+    fn terminals_are_known_by_id_on_every_os() {
+        let terminals = [
+            "com.apple.Terminal",
+            "com.googlecode.iterm2",
+            "dev.warp.Warp-Stable",
+            "com.mitchellh.ghostty",
+            "WindowsTerminal.exe",
+            "pwsh.exe",
+            "cmd.exe",
+            "gnome-terminal-server",
+            "kitty",
+        ];
+        for id in terminals {
+            assert!(is_terminal(Some(id)), "{id}");
+        }
+        let not_terminals = [
+            Some("com.microsoft.VSCode"),
+            Some("com.t3tools.t3code"),
+            Some("com.anthropic.claudefordesktop"),
+            Some("com.apple.Notes"),
+            Some("com.example.unknown"),
+            None,
+        ];
+        for id in not_terminals {
+            assert!(!is_terminal(id), "{id:?}");
+        }
     }
 
     #[test]
