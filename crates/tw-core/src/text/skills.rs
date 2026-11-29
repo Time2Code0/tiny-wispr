@@ -61,12 +61,17 @@ fn ends_sentence(units: &[Unit], i: usize) -> bool {
     }
 }
 
-/// "slash code review" as `/code-review`.
+/// "slash code review" as `/code-review`, and "run slash code review" as
+/// "run `/code-review`" when it names a skill.
 fn slash(skills: &Names<'_>, units: &[Unit], i: usize) -> Option<Span> {
     let Some(Unit::Code(code)) = units.get(i) else {
         return None;
     };
-    let first = code.strip_prefix('/')?;
+    // The developer rules joined "run slash code" into `run/code`.
+    let (before, first) = code.split_once('/')?;
+    if !before.chars().all(char::is_alphanumeric) || first.contains('/') {
+        return None;
+    }
     let is_name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':');
     if first.is_empty() || !first.chars().all(is_name) {
         return None;
@@ -81,13 +86,21 @@ fn slash(skills: &Names<'_>, units: &[Unit], i: usize) -> Option<Span> {
         ends.push(end + 2);
     }
     if let Some((end, words, name, distance)) = best(skills, units, first, &ends) {
+        let text = if before.is_empty() {
+            format!("/{name}")
+        } else {
+            format!("{before} /{name}")
+        };
         return Some(Span {
             start: i,
             end,
             words,
-            text: format!("/{name}"),
+            text,
             distance,
         });
+    }
+    if !before.is_empty() {
+        return None;
     }
     let end = ends[ends.len() - 1];
     if ends.len() < 2 || ends.len() > MAX_COMMAND_WORDS || !ends_sentence(units, end) {
@@ -214,8 +227,13 @@ mod tests {
             // Too many words to be a command, or more after it: the first word.
             ("slash review the auth module", "/review the auth module"),
             ("Slash deploy, then wait.", "/deploy, then wait"),
-            // Not a command.
-            ("src slash code review", "src/code review"),
+            // Mid-sentence, a real skill is invoked.
+            ("Run slash code review.", "run /code-review"),
+            ("Then slash TDD on it", "then /tdd on it"),
+            ("src slash code review", "src /code-review"),
+            // Not a skill: a path.
+            ("src slash lib", "src/lib"),
+            ("run slash deploy", "run/deploy"),
         ];
         for (raw, want) in cases {
             assert_eq!(run(raw, &c), want, "{raw:?}");

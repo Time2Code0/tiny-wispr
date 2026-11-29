@@ -159,11 +159,12 @@ Tiny Wispr also knows the names of your agent skills and commands, and spells th
 | --- | --- |
 | slash code review | `/code-review`, when you have a `code-review` skill |
 | slash code reviews | `/code-review`: a small mishearing still matches |
+| run slash code review | run `/code-review` |
 | slash fix bug | `/fix-bug`, when no skill matches |
 | slash review the auth module | `/review the auth module`: no skill matches and it's more than three words, so only the first word joins |
 | use the code review skill | `use the code-review skill` |
 
-"slash" starts a command at the start of a sentence. After another word it's a path, as before: "src slash code review" → `src/code review`. Without a matching skill, up to three words that end the sentence are joined with dashes; otherwise only the first word joins. Before the word "skill", only a skill you really have is spelled; other words stay as you said them. Skill names are matched loosely, as file names are, and the closest skill with the most words wins.
+"slash" starts a command at the start of a sentence. After another word it invokes a skill only when the words match one you have: "run slash code review" → "run `/code-review`". Otherwise it's a path, as before: "src slash lib" → `src/lib`. Without a matching skill, up to three words that end the sentence are joined with dashes; otherwise only the first word joins. Before the word "skill", only a skill you really have is spelled; other words stay as you said them. Skill names are matched loosely, as file names are, and the closest skill with the most words wins.
 
 The skill names come from:
 
