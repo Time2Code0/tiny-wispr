@@ -16,7 +16,7 @@ import { hotkeyKeyCount, hotkeysEqual, MAX_HOTKEY_KEYS } from "@/lib/hotkey";
 
 const ACTION_LABELS: Record<HotkeyAction, string> = {
   cancel: "Cancel",
-  commandMode: "Command mode",
+  commandMode: "Command Mode",
   handsFree: "Hands-free",
   pasteLast: "Paste last transcript",
   pushToTalk: "Push to talk",

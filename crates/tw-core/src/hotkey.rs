@@ -209,7 +209,7 @@ impl HotkeyAction {
             Self::HandsFree => "Hands-free",
             Self::Cancel => "Cancel",
             Self::PasteLast => "Paste last transcript",
-            Self::CommandMode => "Command mode",
+            Self::CommandMode => "Command Mode",
         }
     }
 }

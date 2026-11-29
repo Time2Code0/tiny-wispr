@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tw_core::groups::GroupType;
+use tw_core::text::command::CommandRequest;
 use tw_core::text::polish::PolishRequest;
 use tw_core::text::{CleanupLevel, WritingStyle};
 use tw_llm::{
@@ -348,4 +349,24 @@ fn polisher_cleans_text_and_unloads_when_idle() {
     let again = polisher.polish_timed(&request).unwrap();
     assert!(again.load_ms.is_some(), "reloaded on demand");
     eprintln!("reload {:?} ms", again.load_ms);
+}
+
+#[test]
+fn polisher_translates_a_selection_by_command() {
+    let Some(path) = model(SMALL_MODEL) else {
+        return;
+    };
+    let polisher = LlmPolisher::new(WORKER, None);
+    polisher.set_model(Some(ModelSpec::new(&path, false)));
+    let request = CommandRequest {
+        instruction: "Translate this into Spanish.".into(),
+        selection: "Thank you very much.".into(),
+        style: WritingStyle::Formal,
+        group_type: GroupType::Writing,
+        vocabulary: vec![],
+        instructions: Default::default(),
+        reasoning_model: false,
+    };
+    let text = polisher.command(&request).unwrap();
+    assert!(text.to_lowercase().contains("gracias"), "{text}");
 }

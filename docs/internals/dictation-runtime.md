@@ -25,6 +25,12 @@ pub fn step(state: &State, event: Event, now: Instant) -> (State, Vec<Effect>)
 
 While Processing is at the Polishing stage, cancel (`Esc` or ✕) doesn't leave the phase: it skips Polish (`SkipPolish`) and the job ends with the text from before Polish. Polish running out of time does the same and adds the `polishTimedOut` notice. See [Text pipeline](text-pipeline.md#time-limit-and-skipping-polish).
 
+### Command Mode
+
+A Command Mode job is a `Press::Command` session (`DictationMode::Command`) that ends in a Processing stage of `Editing`. The runtime sends `LanguageModelChecked { available }` just before every Command Mode press (from `Polisher::active`), so the machine knows without reading settings: without a model the press only shows `commandNeedsModel` ("Command Mode needs a language model" · Open models) and the microphone stays off. Pressing `⌃` while push to talk (`fn`) is held turns that hold into a command. Releasing the shortcut after `MIN_HOLD_MS` emits `FinishCommand`, sooner cancels silently; a foreign key in the first second cancels silently, as for push to talk.
+
+The runtime reports `CommandStarted { words }` (the selection's length) when the model starts, which starts the same `PolishLimit` timer as Polish. When it fires, or on cancel while Listening or Processing, the machine emits `CancelCommand`, goes Idle and shows `commandTimedOut` ("Command took too long") or `cancelled` ("Command cancelled", no Undo); whatever the model answers later is ignored. A `Transcript` outcome is inserted over the selection and sets paste-last, but records no history. No selection ends in `Problem::NoSelection`.
+
 `DictationPhase` as the UI sees it is `idle`, `listening`, `processing` or `notice`. Internally a *notice* is not a phase but a layer: it sits on top of any phase, is the whole picture in Idle, and shows above the pill otherwise. A new dictation replaces the current notice.
 
 Inside Listening, the session is one of three `Press` states:
@@ -46,7 +52,7 @@ Defined in `crates/tw-core/src/dictation/mod.rs`:
 | `FOREIGN_SHORTCUT_WINDOW_MS` | 1000 | Another shortcut that uses the hold's keys cancels silently within this time |
 | `SESSION_WARN_MS` | 19 min | A notice is shown |
 | `SESSION_LIMIT_MS` | 20 min | The session ends and is transcribed |
-| `model_time_limit_ms(words)` | 20 s + 10 s per 100 words beyond 100 | Polish (later Command Mode) runs out of time |
+| `model_time_limit_ms(words)` | 20 s + 10 s per 100 words beyond 100 | Polish or a command runs out of time |
 
 ### Events
 
@@ -54,12 +60,13 @@ Inputs, in `machine.rs`:
 
 - From the key stream: `HotkeyPressed`, `HotkeyReleased`, `ForeignKey`, `HotkeysSuspended` (while the shortcut recorder is open).
 - From commands and the UI: `StartRequested` (always hands-free), `StopRequested`, `CancelRequested`, `UndoRequested`, `PasteLastRequested`, `OpenSettingsRequested`.
+- From the runtime before a Command Mode press: `LanguageModelChecked { available }`.
 - From timers: `TimerFired(SecondTap | SessionWarning | SessionLimit | PolishLimit | NoticeDismiss)`.
-- Reports from the runtime: `CaptureStarted`, `CaptureFailed`, `CaptureLost`, `PolishStarted { words }`, `Processed { outcome }`, `InsertFailed`.
+- Reports from the runtime: `CaptureStarted`, `CaptureFailed`, `CaptureLost`, `PolishStarted { words }`, `CommandStarted { words }`, `Processed { outcome }`, `InsertFailed`.
 
 ### Effects
 
-`StartCapture`, `FinishCapture`, `CancelCapture { keep_for_undo }`, `CancelProcessing`, `SkipPolish`, `ProcessKeptAudio { kept, job }`, `DiscardKeptAudio`, `Insert`, `RecordHistory`, `PlaySound`, `StartTimer`, `CancelTimer`, `OpenSettings`, and `Emit(DictationState)` which becomes the `dictation:state` event.
+`StartCapture`, `FinishCapture`, `FinishCommand`, `CancelCommand`, `CancelCapture { keep_for_undo }`, `CancelProcessing`, `SkipPolish`, `ProcessKeptAudio { kept, job }`, `DiscardKeptAudio`, `Insert`, `RecordHistory`, `PlaySound`, `StartTimer`, `CancelTimer`, `OpenSettings`, and `Emit(DictationState)` which becomes the `dictation:state` event.
 
 ### Job ids
 
@@ -90,7 +97,7 @@ tw-os KeyListener ──Msg::Key──► Runtime::on_key
 
 After every event, `sync_swallowed` recomputes which combos the OS listener must hide from the focused app (`hotkey::swallow_set`): the completing key of `fn Space` or `⌃⌘V` is swallowed so it never reaches the app. Cancel (`Esc`) is only swallowed while dictating. Modifier-only bindings are never swallowed.
 
-Shortcut validation (`validate`, the `HotkeyIssue` messages, the reserved-shortcut tables per OS) is also in `hotkey.rs`. `Shortcuts` holds five bindings. **Command mode** has a default (`fn⌃` on macOS) and is matched, but the machine treats it as a foreign key and nothing acts on it yet. Likewise `Settings.dictation_mode` (hold to talk, or press to start and press again to stop) is in the settings type, the IPC types and the defaults, but no runtime code or settings page reads it: push to talk always behaves as hold to talk with a double-tap for hands-free.
+Shortcut validation (`validate`, the `HotkeyIssue` messages, the reserved-shortcut tables per OS) is also in `hotkey.rs`. `Shortcuts` holds five bindings, Command Mode's included (`fn ⌃` on macOS, `Ctrl+Win+Alt` elsewhere). `Settings.dictation_mode` (hold to talk, or press to start and press again to stop) is in the settings type, the IPC types and the defaults, but no runtime code or settings page reads it: push to talk always behaves as hold to talk with a double-tap for hands-free.
 
 ## The runtime
 
@@ -116,18 +123,22 @@ The loop waits on the channel with a timeout set by the earliest timer, fires du
 | --- | --- |
 | `StartCapture` | Fails with `NoModel` if no voice model is installed. Otherwise asks the audio thread to open the microphone, and starts loading the voice model on another thread. The model is held (`model_hold`) until the capture ends, so the idle unload can't drop it mid-sentence. |
 | `FinishCapture` | Marks the job `Pending::Process`; when the audio thread returns the `Recording`, spawns a `tw-pipeline` thread. |
+| `FinishCommand` | The same with `Pending::Command`: the thread runs `command::process` instead. |
+| `CancelCommand` | Sets the running job's cancel flag and calls `Polisher::cancel`, or forgets the pending capture. No audio is kept. |
 | `CancelCapture { keep_for_undo }` | Stops the audio; keeps the samples in `kept` under the job id if Undo may be asked for. |
 | `CancelProcessing` | Sets the job's `AtomicBool`, which the pipeline checks between steps, and keeps its audio. |
 | `SkipPolish` | Sets the job's `skip_polish` flag and calls `Polisher::cancel`; the pipeline then finishes with the text from before Polish. |
 | `ProcessKeptAudio` | Undo: runs the kept samples as a new job. |
-| `Insert` | Spawns a thread that calls `Desktop::insert`, which blocks until the modifier keys are up. On failure sends `InsertFailed`. |
-| `RecordHistory` | Builds a `HistoryEntry`, saves it with the fixes count, tells the UI (`history:changed`). Also remembers the text for paste-last and `copy_last_transcript`. |
+| `Insert` | Remembers the text for paste-last and `copy_last_transcript`, then spawns a thread that calls `Desktop::insert`, which blocks until the modifier keys are up. On failure sends `InsertFailed`. |
+| `RecordHistory` | Builds a `HistoryEntry`, saves it with the fixes count, tells the UI (`history:changed`). |
 | `PlaySound` | Skipped when the `sounds` setting is off. |
 | `Emit` | Stores the view for `get_dictation_state`, calls `Sink::state`. |
 
 ### The pipeline thread
 
 `dictation/pipeline.rs::process` turns samples into an `Outcome` (`Transcript`, `NoSpeech` or `Failed(Problem)`). It returns `None` when cancelled, and the machine wants no answer. The steps are on [Text pipeline](text-pipeline.md#the-whole-path). The same function serves file transcription (`files.rs`).
+
+`dictation/command.rs::process` is the Command Mode job: the instruction through Whisper (`pipeline::transcribe`, shared with dictation), then `read_selection`, then `Polisher::command` with a `CommandRequest` (instruction, selection, the frontmost app's group Style and type, dictionary words, Instructions). None of the text rules run on either side. `read_selection` reads `Desktop::focused_field()`: `around: None` (the app doesn't expose its text) and an empty selection both end in `NoSelection` for now. The copy-keystroke fallback for the first case belongs inside `read_selection`, so the job doesn't change when it arrives.
 
 ### The traits
 
@@ -138,7 +149,7 @@ The loop waits on the channel with a timeout set by the earliest timer, fires du
 | `AudioSource` | `MicSource` (`desktop.rs`, wraps `tw_audio::Recorder`) | The microphone |
 | `Desktop` | `SystemDesktop` | Frontmost app, focused field (read after transcription, passed to Polish, never stored), insertion, sounds, microphone-denied check |
 | `Transcribers` | `WhisperModels` (`engine.rs`) | Loading and caching the Whisper model |
-| `Polisher` | `LlmPolish` (`polish.rs`) | The worker process |
+| `Polisher` | `LlmPolish` (`polish.rs`) | The worker process: `polish`, `command`, `cancel` |
 | `Sink` | `AppSink` (`sink.rs`) | Events to windows |
 
 `runtime/tests.rs` drives the whole runtime with fakes of these. `smoke.rs` (debug builds only) replaces `AudioSource` and `Desktop` with a WAV file and a text file; see [Testing](../operations/testing.md#the-smoke-run).

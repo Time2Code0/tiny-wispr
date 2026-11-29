@@ -33,18 +33,7 @@ pub fn process(
     polish_started: &dyn Fn(u32),
     skip_polish: &AtomicBool,
 ) -> Option<Outcome> {
-    if !samples.is_empty() && samples.iter().all(|&s| s == 0.0) && deps.desktop.microphone_denied()
-    {
-        return Some(Outcome::Failed(Problem::MicrophoneDenied));
-    }
-    if !tw_audio::vad::has_speech(samples) {
-        return Some(Outcome::NoSpeech);
-    }
     let settings = deps.data.settings.get();
-    let engine = match deps.transcribers.load(&settings) {
-        Ok(engine) => engine,
-        Err(problem) => return Some(Outcome::Failed(problem)),
-    };
     let dictionary = deps.data.dictionary.get();
     let snippets = deps.data.snippets.get();
     let app = deps.desktop.frontmost_app();
@@ -63,26 +52,10 @@ pub fn process(
         }
         vocabulary.push(name);
     }
-    let options = transcribe_options(&settings, &whisper);
-    let audio = tw_audio::vad::trim_silence(samples);
-    let transcript = match engine.transcribe(audio, &options, cancel) {
-        Ok(transcript) => transcript,
-        Err(SttError::Cancelled) => return None,
-        Err(err) => {
-            tracing::warn!(%err, "transcription failed");
-            return Some(Outcome::Failed(Problem::Failed(err.to_string())));
-        }
+    let raw = match transcribe(deps, samples, cancel, &settings, &whisper) {
+        Ok(raw) => raw,
+        Err(outcome) => return outcome,
     };
-    tracing::info!(
-        audio_ms = transcript.audio_ms,
-        processing_ms = transcript.processing_ms,
-        language = ?transcript.language,
-        "transcribed"
-    );
-    let raw = tw_stt::clean_transcript(&transcript.text, true);
-    if raw.is_empty() {
-        return Some(Outcome::NoSpeech);
-    }
 
     let field = deps.desktop.focused_field();
     let ctx = PipelineContext {
@@ -116,6 +89,49 @@ pub fn process(
         app,
         fixes,
     }))
+}
+
+/// Whisper's cleaned text for `samples`. `Err` holds what ends the job
+/// instead: `None` when cancelled.
+pub fn transcribe(
+    deps: &Deps,
+    samples: &[f32],
+    cancel: &AtomicBool,
+    settings: &Settings,
+    vocabulary: &[String],
+) -> Result<String, Option<Outcome>> {
+    if !samples.is_empty() && samples.iter().all(|&s| s == 0.0) && deps.desktop.microphone_denied()
+    {
+        return Err(Some(Outcome::Failed(Problem::MicrophoneDenied)));
+    }
+    if !tw_audio::vad::has_speech(samples) {
+        return Err(Some(Outcome::NoSpeech));
+    }
+    let engine = deps
+        .transcribers
+        .load(settings)
+        .map_err(|problem| Some(Outcome::Failed(problem)))?;
+    let options = transcribe_options(settings, vocabulary);
+    let audio = tw_audio::vad::trim_silence(samples);
+    let transcript = match engine.transcribe(audio, &options, cancel) {
+        Ok(transcript) => transcript,
+        Err(SttError::Cancelled) => return Err(None),
+        Err(err) => {
+            tracing::warn!(%err, "transcription failed");
+            return Err(Some(Outcome::Failed(Problem::Failed(err.to_string()))));
+        }
+    };
+    tracing::info!(
+        audio_ms = transcript.audio_ms,
+        processing_ms = transcript.processing_ms,
+        language = ?transcript.language,
+        "transcribed"
+    );
+    let raw = tw_stt::clean_transcript(&transcript.text, true);
+    if raw.is_empty() {
+        return Err(Some(Outcome::NoSpeech));
+    }
+    Ok(raw)
 }
 
 /// The App group of `app`; Other when no app is in front.

@@ -114,8 +114,10 @@ export function App() {
 
   useHitRegions(menuOpen);
 
-  // Esc while polishing skips Polish, as the global cancel shortcut does.
-  const escapable = listening || state.stage === "polishing";
+  // Esc while polishing skips Polish, and while editing cancels the
+  // command, as the global cancel shortcut does.
+  const escapable =
+    listening || state.stage === "polishing" || state.stage === "editing";
   useEffect(() => {
     if (!escapable) {
       return;

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use tw_core::Settings;
 use tw_core::models::{self, ModelKind, ModelStatus};
+use tw_core::text::command::CommandRequest;
 use tw_core::text::polish::PolishRequest;
 use tw_llm::{LlmPolisher, ModelSpec};
 use tw_models::Inventory;
@@ -74,6 +75,16 @@ impl Polisher for LlmPolish {
             Ok(text) => Some(text),
             Err(err) => {
                 tracing::info!(%err, "pasted the text from before polish");
+                None
+            }
+        }
+    }
+
+    fn command(&self, request: &CommandRequest) -> Option<String> {
+        match self.polisher.command(request) {
+            Ok(text) => Some(text),
+            Err(err) => {
+                tracing::info!(%err, "the command changed nothing");
                 None
             }
         }

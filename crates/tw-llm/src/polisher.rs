@@ -5,9 +5,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tw_core::text::command::{CommandRequest, build_command_prompt, command_output};
 use tw_core::text::polish::{
-    PolishRequest, RejectReason, build_prompt, check_placeholders, is_acceptable, sanitize_output,
-    should_polish, split_for_polish,
+    ChatPrompt, PolishRequest, RejectReason, build_prompt, check_placeholders, is_acceptable,
+    sanitize_output, should_polish, split_for_polish,
 };
 
 use crate::client::{CancelHandle, LlmClient, LlmError};
@@ -224,6 +225,25 @@ impl LlmPolisher {
         })
     }
 
+    /// Carries out a Command Mode instruction on `request.selection` and
+    /// returns the text to put in its place. Blocks like [`Self::polish`];
+    /// [`Self::cancel`] ends it too.
+    pub fn command(&self, request: &CommandRequest) -> Result<String, PolishError> {
+        let mut state = self.lock();
+        self.cancelled.store(false, Ordering::SeqCst);
+        let model = state.model.clone().ok_or(PolishError::NoModel)?;
+        ensure_loaded(&mut state.client, &model)?;
+        let mut request = request.clone();
+        request.reasoning_model |= model.reasoning;
+        let done = run(&mut state.client, build_command_prompt(&request));
+        state.last_used = Instant::now();
+        let done = done?;
+        command_output(&done.text).ok_or(PolishError::Rejected {
+            reason: RejectReason::Empty,
+            output: done.text,
+        })
+    }
+
     /// Ends the running polish promptly with [`PolishError::Cancelled`].
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
@@ -243,7 +263,10 @@ impl LlmPolisher {
 
 /// One model call for one piece of text.
 fn complete(client: &mut LlmClient, request: &PolishRequest) -> Result<Done, PolishError> {
-    let prompt = build_prompt(request);
+    run(client, build_prompt(request))
+}
+
+fn run(client: &mut LlmClient, prompt: ChatPrompt) -> Result<Done, PolishError> {
     let mut messages = vec![Message::new(Role::System, prompt.system)];
     for example in prompt.examples {
         messages.push(Message::new(Role::User, example.user));
@@ -340,6 +363,29 @@ mod tests {
         polisher.set_model(Some(ModelSpec::new("/nonexistent/model.gguf", false)));
         assert!(matches!(
             polisher.polish(&request("so like we should meet at two")),
+            Err(PolishError::Llm(LlmError::WorkerNotFound(_)))
+        ));
+    }
+
+    #[test]
+    fn a_command_needs_a_model_and_a_worker() {
+        let polisher = LlmPolisher::new("/nonexistent/tw-llm-worker", None);
+        let request = CommandRequest {
+            instruction: "Make this shorter.".into(),
+            selection: "ok".into(),
+            style: WritingStyle::Formal,
+            group_type: GroupType::Writing,
+            vocabulary: vec![],
+            instructions: Default::default(),
+            reasoning_model: false,
+        };
+        assert!(matches!(
+            polisher.command(&request),
+            Err(PolishError::NoModel)
+        ));
+        polisher.set_model(Some(ModelSpec::new("/nonexistent/model.gguf", false)));
+        assert!(matches!(
+            polisher.command(&request),
             Err(PolishError::Llm(LlmError::WorkerNotFound(_)))
         ));
     }

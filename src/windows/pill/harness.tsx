@@ -28,6 +28,8 @@ const NOTICES: [NoticeKind, string][] = [
   ["stillProcessing", "Still processing"],
   ["noModel", "No model"],
   ["polishTimedOut", "Polish took too long"],
+  ["commandTimedOut", "Command took too long"],
+  ["commandNeedsModel", "Command needs a model"],
   ["error", "Error"],
 ];
 
@@ -211,6 +213,7 @@ function Controls({
       "Polishing",
       (mock) => mock.setPhase("processing", { stage: "polishing" }),
     ],
+    ["Editing", (mock) => mock.setPhase("processing", { stage: "editing" })],
     [
       "Success",
       (mock) => {

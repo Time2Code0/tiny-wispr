@@ -59,3 +59,25 @@ describe("mock slow Polish", () => {
     expect(entry?.finalText).toBe(entry?.rawText);
   });
 });
+
+describe("mock Command Mode", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("cancels an edit without pasting or undo", async () => {
+    vi.stubGlobal("window", { location: { pathname: "/pill.html" } });
+    const backend = createMockBackend();
+    const mock = window.__tinyWisprMock as MockControls;
+    const state = mock.state as Inspectable;
+    const before = state.history.length;
+    mock.setPhase("processing", { mode: "command", stage: "editing" });
+    await backend.invoke("cancel_dictation", undefined);
+    expect(state.dictation.notice).toEqual({
+      action: null,
+      kind: "cancelled",
+      text: "Command cancelled",
+    });
+    expect(state.history).toHaveLength(before);
+  });
+});

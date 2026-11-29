@@ -12,6 +12,20 @@
 
 Stop with the hands-free shortcut, the push-to-talk shortcut, or the stop button on the pill. Your text is then transcribed and pasted.
 
+## Command Mode
+
+Command Mode edits text by voice. Select some text, hold the Command Mode shortcut (`fn ⌃` on macOS), say what to change and let go:
+
+- "make this shorter"
+- "make this more formal"
+- "translate this into Spanish"
+
+The language model rewrites the selection and the result replaces it. It follows [your instructions](text-and-style.md#your-instructions), spells your dictionary words as written and writes in the style of the app you're in, unless you ask for something else. If you're already holding `fn` for push to talk, pressing `⌃` turns it into Command Mode.
+
+Command Mode needs a language model. Without one the shortcut only shows **Command Mode needs a language model** with a button to the Models page, and the microphone stays off. It also needs an app that shares the selected text with Tiny Wispr through Accessibility; most native text fields do. Electron apps, terminals and Google Docs often don't, and with no selection the command changes nothing. Writing at the cursor with nothing selected isn't in this version yet.
+
+While the pill says **Editing**, `Esc` cancels the command and leaves your text as it was. The command has the same time limit as Polish; when it runs out, nothing is changed and the pill says **Command took too long**. A command isn't added to your history.
+
 ## Default shortcuts
 
 | Action | macOS | Windows and Linux |
@@ -20,6 +34,7 @@ Stop with the hands-free shortcut, the push-to-talk shortcut, or the stop button
 | Hands-free | `fn Space` | `Ctrl+Win+Space` |
 | Cancel | `Esc` | `Esc` |
 | Paste last transcript | `⌃⌘V` | `Alt+Shift+Z` |
+| Command Mode | `fn ⌃` | `Ctrl+Win+Alt` / `Ctrl+Super+Alt` |
 
 Change any of them under Settings → General. See [Settings](settings.md#shortcuts) for the rules a shortcut must follow.
 
@@ -32,7 +47,7 @@ The pill is a small capsule at the bottom centre of the screen the mouse is on. 
 | Idle | A tiny, quiet capsule. Hover over it for a hint with your shortcut. Clicks outside its shape go to the app underneath. |
 | Listening (holding) | Bars that rise and fall with your voice. |
 | Listening (hands-free) | A cancel button on the left, the bars, a stop button on the right. |
-| Processing | "Transcribing", then "Polishing" if a language model is cleaning up the text. |
+| Processing | "Transcribing", then "Polishing" if a language model is cleaning up the text, or "Editing" for a Command Mode command. |
 | Notice | A small card above the pill that goes away by itself. |
 
 Right-click the idle pill for **Hide for 1 hour**, **Change microphone** and **Settings**. Under Settings → System you can have the pill appear only while you dictate.
@@ -59,13 +74,17 @@ Some things cancel silently:
 | No microphone found | Plug one in, or pick one in Settings. |
 | Still processing your last dictation | Wait a moment: presses are ignored until the last dictation is done. |
 | Polish took too long. Pasted without it. | The language model ran out of time, so your text was pasted cleaned up by the fixed rules only. |
+| Command cancelled | You pressed `Esc` during Command Mode. Nothing was changed. |
+| Command took too long | The language model ran out of time on a command, so nothing was changed. |
+| Command Mode needs a language model · Open models | Download a language model on the Models page to use Command Mode. |
+| Select the text to change first | Command Mode found no selected text, or the app doesn't share it. |
 | Couldn't paste. Press ⌃⌘V to paste it | The text couldn't be inserted. Your paste-last shortcut puts it in. |
 | Download a voice model to start · Open settings | No voice model is installed. |
 | The 19-minute warning | A session stops at 20 minutes. What you said is transcribed, not lost. |
 
 ## Paste last transcript
 
-The paste-last shortcut (also in the menu bar icon's menu) pastes your most recent dictation again, into whatever app has focus. Useful when the paste failed or landed in the wrong window.
+The paste-last shortcut (also in the menu bar icon's menu) pastes your most recent dictation, or the result of your last command, again, into whatever app has focus. Useful when the paste failed or landed in the wrong window.
 
 ## Where the words go
 

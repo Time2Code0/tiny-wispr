@@ -961,12 +961,20 @@ export function createMockBackend(): Backend {
           kind,
           text: "Polish took too long. Pasted without it.",
         };
+      case "commandTimedOut":
+        return { action: null, kind, text: "Command took too long" };
+      case "commandNeedsModel":
+        return {
+          action: { kind: "openSettings", label: "Open models" },
+          kind,
+          text: "Command Mode needs a language model",
+        };
       default:
         return { action: null, kind, text: "Something went wrong" };
     }
   }
 
-  function showNotice(kind: NoticeKind) {
+  function showNotice(kind: NoticeKind, notice = makeNotice(kind)) {
     if (kind === "timeLimitWarning" && state.dictation.phase === "listening") {
       const listening = { ...state.dictation, notice: null };
       setDictation({ ...listening, notice: makeNotice(kind) });
@@ -982,7 +990,7 @@ export function createMockBackend(): Backend {
     }
     clearPhaseTimers();
     stopLevels();
-    setDictation({ notice: makeNotice(kind), phase: "notice" });
+    setDictation({ notice, phase: "notice" });
     timers.notice = setTimeout(() => setDictation({}), NOTICE_MS);
   }
 
@@ -1227,6 +1235,12 @@ export function createMockBackend(): Backend {
         showNotice("cancelled");
       } else if (state.dictation.stage === "polishing") {
         timers.skipPolish?.();
+      } else if (state.dictation.stage === "editing") {
+        showNotice("cancelled", {
+          action: null,
+          kind: "cancelled",
+          text: "Command cancelled",
+        });
       }
       return null;
     },

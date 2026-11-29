@@ -11,12 +11,12 @@ use std::time::{Duration, Instant as StdInstant};
 use tw_core::dictation::machine::{
     Effect, Event, Instant, JobId, Outcome, Problem, State, TimerId, Transcript, step,
 };
-use tw_core::hotkey::{self, Hotkey, KeyTransition, Matcher, Platform};
+use tw_core::hotkey::{self, Hotkey, HotkeyAction, KeyTransition, Matcher, Platform};
 use tw_core::{DictationState, HistoryEntry};
 use tw_os::keys::KeyEvent;
 
 use super::audio::{AudioThread, MicTestStart};
-use super::{AudioSource, Desktop, Polisher, Sink, Transcribers, pipeline};
+use super::{AudioSource, Desktop, Polisher, Sink, Transcribers, command, pipeline};
 use crate::events::HotkeyCapture;
 use crate::listener::Keys;
 use crate::state::{Data, lock};
@@ -61,6 +61,8 @@ pub struct Deps {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pending {
     Process,
+    /// A Command Mode job.
+    Command,
     Keep,
     ProcessAs(JobId),
 }
@@ -185,8 +187,9 @@ impl Runtime {
     fn on_captured(&mut self, job: JobId, recording: tw_audio::Recording) {
         let audio: Arc<[f32]> = recording.samples.into();
         match self.pending.remove(&job) {
-            Some(Pending::Process) => self.spawn_pipeline(job, audio),
-            Some(Pending::ProcessAs(next)) => self.spawn_pipeline(next, audio),
+            Some(Pending::Process) => self.spawn_pipeline(job, audio, false),
+            Some(Pending::Command) => self.spawn_pipeline(job, audio, true),
+            Some(Pending::ProcessAs(next)) => self.spawn_pipeline(next, audio, false),
             Some(Pending::Keep) => {
                 self.kept.insert(job, audio);
             }
@@ -195,7 +198,13 @@ impl Runtime {
     }
 
     fn dispatch(&mut self, event: Event, now: Instant) {
-        let mut queue = VecDeque::from([event]);
+        let mut queue = VecDeque::new();
+        if event == Event::HotkeyPressed(HotkeyAction::CommandMode) {
+            let settings = self.deps.data.settings.get();
+            let available = self.deps.polisher.active(&settings);
+            queue.push_back(Event::LanguageModelChecked { available });
+        }
+        queue.push_back(event);
         while let Some(event) = queue.pop_front() {
             tracing::debug!(?event, "dictation event");
             let (next, effects) = step(&self.state, event, now);
@@ -242,6 +251,20 @@ impl Runtime {
                 self.pending.insert(job, Pending::Process);
                 self.audio.finish(job);
             }
+            Effect::FinishCommand { job } => {
+                self.capturing = None;
+                self.model_hold = None;
+                self.pending.insert(job, Pending::Command);
+                self.audio.finish(job);
+            }
+            Effect::CancelCommand { job } => {
+                if let Some(running) = self.running.remove(&job) {
+                    running.cancel.store(true, Ordering::SeqCst);
+                    self.deps.polisher.cancel();
+                } else {
+                    self.pending.remove(&job);
+                }
+            }
             Effect::CancelCapture { job, keep_for_undo } => {
                 self.capturing = None;
                 self.model_hold = None;
@@ -266,7 +289,7 @@ impl Runtime {
             }
             Effect::ProcessKeptAudio { kept, job } => {
                 if let Some(audio) = self.kept.remove(&kept) {
-                    self.spawn_pipeline(job, audio);
+                    self.spawn_pipeline(job, audio, false);
                 } else if let Some(pending) = self.pending.get_mut(&kept) {
                     *pending = Pending::ProcessAs(job);
                 } else {
@@ -282,7 +305,10 @@ impl Runtime {
                     self.pending.remove(&job);
                 }
             }
-            Effect::Insert { job, text } => self.spawn_insert(job, text),
+            Effect::Insert { job, text } => {
+                *lock(&self.shared.last_text) = Some(text.clone());
+                self.spawn_insert(job, text);
+            }
             Effect::RecordHistory {
                 transcript,
                 duration_ms,
@@ -312,7 +338,9 @@ impl Runtime {
         }
     }
 
-    fn spawn_pipeline(&mut self, job: JobId, audio: Arc<[f32]>) {
+    /// Runs the dictation pipeline on `audio`, or the Command Mode one when
+    /// `is_command`.
+    fn spawn_pipeline(&mut self, job: JobId, audio: Arc<[f32]>, is_command: bool) {
         let cancel = Arc::new(AtomicBool::new(false));
         let skip_polish = Arc::new(AtomicBool::new(false));
         self.running.insert(
@@ -328,12 +356,18 @@ impl Runtime {
         let spawned = std::thread::Builder::new()
             .name("tw-pipeline".into())
             .spawn(move || {
-                let polish_tx = tx.clone();
-                let polish_started = move |words| {
-                    let _ = polish_tx.send(Msg::Event(Event::PolishStarted { job, words }));
+                let started_tx = tx.clone();
+                let outcome = if is_command {
+                    let started = move |words| {
+                        let _ = started_tx.send(Msg::Event(Event::CommandStarted { job, words }));
+                    };
+                    command::process(&deps, &audio, &cancel, &started)
+                } else {
+                    let polish_started = move |words| {
+                        let _ = started_tx.send(Msg::Event(Event::PolishStarted { job, words }));
+                    };
+                    pipeline::process(&deps, &audio, &cancel, &polish_started, &skip_polish)
                 };
-                let outcome =
-                    pipeline::process(&deps, &audio, &cancel, &polish_started, &skip_polish);
                 let _ = tx.send(Msg::Processed { job, outcome });
             });
         if let Err(err) = spawned {
@@ -364,7 +398,6 @@ impl Runtime {
     }
 
     fn record_history(&self, transcript: Transcript, duration_ms: u64) {
-        *lock(&self.shared.last_text) = Some(transcript.text.clone());
         let entry = HistoryEntry {
             id: crate::store::new_id(),
             created_at: now_ms(),

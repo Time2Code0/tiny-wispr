@@ -169,7 +169,8 @@ export interface InstructionsText {
 
 // ── settings (tw_core::settings) ─────────────────────────────────────────
 
-export type DictationMode = "hold" | "handsFree";
+/** `command` is Command Mode; settings only use `hold` and `handsFree`. */
+export type DictationMode = "hold" | "handsFree" | "command";
 export type InsertionMethod = "paste" | "type";
 export type Theme = "system" | "light" | "dark";
 export type HistoryRetention = "forever" | "thirtyDays" | "oneDay" | "never";
@@ -225,7 +226,7 @@ export type SettingsPatch = Partial<Omit<Settings, "appGroups">>;
 // ── dictation (tw_core::dictation) ───────────────────────────────────────
 
 export type DictationPhase = "idle" | "listening" | "processing" | "notice";
-export type ProcessingStage = "transcribing" | "polishing";
+export type ProcessingStage = "transcribing" | "polishing" | "editing";
 
 export type NoticeKind =
   | "cancelled"
@@ -236,6 +237,8 @@ export type NoticeKind =
   | "noModel"
   | "timeLimitWarning"
   | "polishTimedOut"
+  | "commandTimedOut"
+  | "commandNeedsModel"
   | "error";
 
 export type NoticeActionKind =

@@ -14,6 +14,7 @@ How your text is written, including the style of each app group, is set on the S
 | Hands-free | Press to start, press again to stop and paste. |
 | Cancel | Stop and throw away what you said. |
 | Paste last transcript | Paste your last dictation again. |
+| Command Mode | Select text, hold and say what to change. Needs a language model. See [Command Mode](dictating.md#command-mode). |
 
 Choose a shortcut to record a new one: press the keys you want, then let go. While recording, other shortcuts are paused so they don't trigger a dictation. The app tells you when a shortcut can't be used:
 
