@@ -330,6 +330,7 @@ fn polisher_cleans_text_and_unloads_when_idle() {
         group_type: GroupType::Messages,
         vocabulary: vec![],
         placeholders: vec![],
+        cursor_context: None,
         instructions: Default::default(),
         reasoning_model: false,
     };

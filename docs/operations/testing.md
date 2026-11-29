@@ -26,6 +26,7 @@ Tests that need models **skip with a message** when their variable isn't set, so
 | `TINY_WISPR_NETWORK_TESTS=1` | Turns on the catalog URL check and a real resumed download |
 | `TINY_WISPR_SMOKE=<wav>` | Debug builds: run one dictation through the real runtime with this audio |
 | `TINY_WISPR_SMOKE_OUT=<txt>` | Where the smoke run writes the inserted text |
+| `TINY_WISPR_SMOKE_CONTEXT=<text>` | The smoke run's text before the cursor, sent to Polish |
 | `TINY_WISPR_DATA_DIR=<dir>`, `TINY_WISPR_MODELS_DIR=<dir>` | Debug builds: use these instead of the real app data and models folders |
 
 ## Speech without a microphone
@@ -58,7 +59,7 @@ cargo build -p tw-llm-worker
 TINY_WISPR_TEST_MODELS=<models>/llm cargo run -p tw-llm --example polish_eval -- [model.gguf …] [--level light|medium] [--case <name part>]
 ```
 
-Runs 36 dictated transcripts, including protected Snippet placeholders, each Style and Your instructions, through `LlmPolisher`, the same path the app uses (skip check, prompt, model, sanitising, acceptance), and checks each result with assertions that don't depend on exact wording. Without model arguments it runs every catalog file found in the directory, which for this example is the `llm` folder itself. The worker is `TW_LLM_WORKER` or the one built next to the example. Run it when you change the prompt, the examples or the thresholds in `tw-core/src/text/polish.rs`, and for every new catalog model.
+Runs 40 dictated transcripts, including protected Snippet placeholders, each Style, Your instructions and text around the cursor that must not be copied, through `LlmPolisher`, the same path the app uses (skip check, prompt, model, sanitising, acceptance), and checks each result with assertions that don't depend on exact wording. Without model arguments it runs every catalog file found in the directory, which for this example is the `llm` folder itself. The worker is `TW_LLM_WORKER` or the one built next to the example. Run it when you change the prompt, the examples or the thresholds in `tw-core/src/text/polish.rs`, and for every new catalog model.
 
 ## Writing tests
 

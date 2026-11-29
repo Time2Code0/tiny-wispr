@@ -56,7 +56,15 @@ To paste, Tiny Wispr briefly puts your text on the clipboard and restores what w
 | Permission | Used for | Not used for |
 | --- | --- | --- |
 | Microphone | Recording while you hold your shortcut (and while the microphone test is open). | Listening at any other time. |
-| Accessibility (macOS) | Noticing your shortcut, and pasting. | Reading what's on your screen or in other apps. |
+| Accessibility (macOS) | Noticing your shortcut, pasting, and reading the text around the cursor in the field you dictate into. | Reading anything else on your screen or in other apps. |
 | Input Monitoring (macOS) | Seeing shortcut keys. | Recording what you type. The app looks only for your shortcuts. |
+
+## The text around the cursor
+
+For each dictation, Tiny Wispr reads the text field you're dictating into: up to about 500 characters before the cursor, any selected text, and up to about 500 characters after. When a language model is selected, the model uses it only to spell names and terms the way the text around them does, and is told never to copy it into what's pasted. It is read on your computer once per dictation, kept in memory, and dropped when the dictation ends. It is never saved in your history or anywhere else. Password fields are never read.
+
+On macOS this uses the Accessibility permission you already gave for pasting; without it, nothing is read and the app asks for nothing. On Windows it uses UI Automation and on Linux (X11) AT-SPI. Apps that don't report their fields give no text, and dictation works as before.
+
+## The frontmost app
 
 The app also reads the name of the frontmost app, which needs no permission, to choose a writing style. That name is saved in your history entry.

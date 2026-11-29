@@ -136,7 +136,7 @@ The loop waits on the channel with a timeout set by the earliest timer, fires du
 | Trait | Real implementation | What it hides |
 | --- | --- | --- |
 | `AudioSource` | `MicSource` (`desktop.rs`, wraps `tw_audio::Recorder`) | The microphone |
-| `Desktop` | `SystemDesktop` | Frontmost app, insertion, sounds, microphone-denied check |
+| `Desktop` | `SystemDesktop` | Frontmost app, focused field (read after transcription, passed to Polish, never stored), insertion, sounds, microphone-denied check |
 | `Transcribers` | `WhisperModels` (`engine.rs`) | Loading and caching the Whisper model |
 | `Polisher` | `LlmPolish` (`polish.rs`) | The worker process |
 | `Sink` | `AppSink` (`sink.rs`) | Events to windows |

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use tw_core::dictation::machine::{Problem, Sound};
 use tw_core::text::AppInfo;
 use tw_core::text::polish::PolishRequest;
-use tw_core::{DictationState, Settings};
+use tw_core::{DictationState, FocusedField, Settings};
 
 pub use runtime::{Deps, Dictation, Msg};
 
@@ -40,6 +40,8 @@ pub trait AudioSource: Send {
 /// The rest of the OS: the focused app, insertion and sounds.
 pub trait Desktop: Send + Sync {
     fn frontmost_app(&self) -> Option<AppInfo>;
+    /// The focused field and the text around its cursor. Never prompts.
+    fn focused_field(&self) -> FocusedField;
     /// Inserts into whatever has focus. Blocks; called off the runtime thread.
     /// `terminal` asks for terminal-safe paste.
     fn insert(&self, text: &str, settings: &Settings, terminal: bool) -> Result<(), String>;

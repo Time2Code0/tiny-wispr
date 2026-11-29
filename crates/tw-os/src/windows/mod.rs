@@ -1,3 +1,4 @@
+pub(crate) mod focus;
 pub(crate) mod insert;
 pub(crate) mod keys;
 

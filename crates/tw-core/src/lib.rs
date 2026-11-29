@@ -4,6 +4,7 @@
 //! `rename_all = "camelCase"` and is mirrored by hand in `src/lib/ipc/types.ts`.
 
 pub mod dictation;
+pub mod focus;
 pub mod groups;
 pub mod history;
 pub mod hotkey;
@@ -15,6 +16,7 @@ pub mod text;
 pub mod updates;
 
 pub use dictation::{DictationMode, DictationPhase, DictationState, Notice, NoticeKind};
+pub use focus::{CursorContext, Editable, FocusedField};
 pub use groups::{AppGroup, AppGroupChanges, GroupType};
 pub use history::{HistoryEntry, Stats};
 pub use hotkey::{Hotkey, HotkeyAction, KeyCode, Modifier, Platform};

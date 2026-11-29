@@ -17,7 +17,7 @@ use tw_core::history::{HistoryRetention, HistoryStore};
 use tw_core::hotkey::HotkeyAction::{Cancel, HandsFree, PushToTalk};
 use tw_core::text::polish::PolishRequest;
 use tw_core::text::{AppInfo, DictionaryEntry, Snippet};
-use tw_core::{DictationPhase, DictationState, Settings};
+use tw_core::{CursorContext, DictationPhase, DictationState, Editable, FocusedField, Settings};
 use tw_models::Inventory;
 use tw_stt::{Result as SttResult, SttError, TranscribeOptions, Transcriber, Transcript};
 
@@ -120,6 +120,7 @@ impl Transcribers for FakeTranscribers {
 #[derive(Default)]
 struct FakeDesktop {
     frontmost: Mutex<Option<AppInfo>>,
+    focused: Mutex<FocusedField>,
     inserted: Mutex<Vec<String>>,
     sounds: Mutex<Vec<Sound>>,
     fail_insert: AtomicBool,
@@ -130,6 +131,10 @@ struct FakeDesktop {
 impl Desktop for FakeDesktop {
     fn frontmost_app(&self) -> Option<AppInfo> {
         lock(&self.frontmost).clone()
+    }
+
+    fn focused_field(&self) -> FocusedField {
+        lock(&self.focused).clone()
     }
 
     fn insert(&self, text: &str, _settings: &Settings, terminal: bool) -> Result<(), String> {
@@ -542,6 +547,66 @@ fn with_a_model_the_answer_is_pasted_and_no_style_rule_runs_after_it() {
     assert_eq!(requests[0].text, "So we ship it on Friday.");
     assert_eq!(requests[0].style, tw_core::WritingStyle::VeryCasual);
     assert_eq!(requests[0].group_type, GroupType::Writing);
+}
+
+/// Every file under `dir`, read as text.
+fn files_text(dir: &Path) -> String {
+    let mut text = String::new();
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            text.push_str(&files_text(&path));
+        } else {
+            text.push_str(&String::from_utf8_lossy(
+                &fs::read(&path).unwrap_or_default(),
+            ));
+        }
+    }
+    text
+}
+
+#[test]
+fn the_text_around_the_cursor_reaches_the_model_and_is_kept_nowhere() {
+    let model = FakePolisher::new(|_| Some("Send it to Shivaani tomorrow.".into()));
+    let mut h = very_casual(" Send it to shivani tomorrow.", model.clone());
+    let long_selection = format!("Dear Shivaani,{}", " x".repeat(400));
+    *lock(&h.desktop.focused) = FocusedField {
+        editable: Editable::Yes,
+        around: Some(CursorContext::new(
+            "Thanks, Shivaani. ",
+            &long_selection,
+            " Best",
+        )),
+    };
+    assert_eq!(h.dictate(), "Send it to Shivaani tomorrow.");
+    h.pump_until("idle", |h| h.phase() == DictationPhase::Idle);
+
+    let context = model.requests()[0].cursor_context.clone().expect("context");
+    assert_eq!(context.before, "Thanks, Shivaani. ");
+    assert_eq!(context.after, " Best");
+    assert!(context.selection.starts_with("Dear Shivaani,"));
+    assert_eq!(
+        context.selection.chars().count(),
+        tw_core::focus::CONTEXT_CHARS
+    );
+    assert!(!files_text(&h.dir).contains("Shivaani."));
+}
+
+#[test]
+fn without_the_text_around_the_cursor_the_model_gets_no_context() {
+    for field in [
+        FocusedField::unknown(),
+        FocusedField {
+            editable: Editable::Yes,
+            around: Some(CursorContext::default()),
+        },
+    ] {
+        let model = FakePolisher::new(|r| Some(r.text.clone()));
+        let mut h = very_casual(" Send it to shivani tomorrow.", model.clone());
+        *lock(&h.desktop.focused) = field;
+        h.dictate();
+        assert_eq!(model.requests()[0].cursor_context, None);
+    }
 }
 
 #[test]

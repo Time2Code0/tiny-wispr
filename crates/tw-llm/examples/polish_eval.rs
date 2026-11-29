@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use tw_core::CursorContext;
 use tw_core::groups::GroupType;
 use tw_core::instructions::InstructionLayers;
 use tw_core::text::polish::PolishRequest;
@@ -56,6 +57,8 @@ struct Case {
     exclaims: bool,
     /// A greeting or sign-off on its own line.
     multiline: bool,
+    /// The text before and after the cursor; none of it may be copied.
+    around_cursor: Option<(&'static str, &'static str)>,
     /// Your instructions.
     instructions: &'static str,
 }
@@ -243,6 +246,29 @@ fn cases() -> Vec<Case> {
             input: "Hi Sarah, just wanted to check if you got the contract, let me know, thanks, Tom.",
             must: &["Sarah", "contract", "Tom"],
             group_type: Some(GroupType::Email),
+            ..Case::default()
+        },
+        Case {
+            name: "cursor context: spells a name like the text around it",
+            input: "So I talked to Shivani about the rollout and she's fine with Friday.",
+            must: &["Shivaani", "rollout", "Friday"],
+            must_not: &["notes", "Kubernetes", "Amelia"],
+            around_cursor: Some((
+                "Hi Shivaani,\n\nThanks for the notes on the Kubernetes rollout.\n\n",
+                "\n\nBest,\nAmelia",
+            )),
+            ..Case::default()
+        },
+        Case {
+            name: "cursor context: not copied",
+            input: "Can we talk about the hiring plan on Monday?",
+            must: &["hiring plan", "Monday"],
+            must_not: &["quarterly", "revenue", "regards", "Amelia"],
+            question: true,
+            around_cursor: Some((
+                "Dear team, the quarterly numbers are attached. Revenue grew twelve percent. ",
+                " Best regards, Amelia",
+            )),
             ..Case::default()
         },
         Case {
@@ -437,6 +463,9 @@ fn run_case(polisher: &LlmPolisher, case: &Case, level: CleanupLevel) -> Outcome
         group_type: case.group_type.unwrap_or(GroupType::Writing),
         vocabulary: case.vocabulary.iter().map(|w| (*w).to_owned()).collect(),
         placeholders: case.placeholders.iter().map(|p| (*p).to_owned()).collect(),
+        cursor_context: case
+            .around_cursor
+            .map(|(before, after)| CursorContext::new(before, "", after)),
         instructions: InstructionLayers {
             user: case.instructions.into(),
             ..InstructionLayers::default()

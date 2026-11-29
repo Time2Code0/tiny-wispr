@@ -8,6 +8,7 @@ pub use tw_core::{AppInfo, PermissionKind, PermissionStatus, Permissions};
 
 pub mod apps;
 pub mod autostart;
+pub mod focus;
 pub mod icons;
 pub mod insert;
 pub mod keys;

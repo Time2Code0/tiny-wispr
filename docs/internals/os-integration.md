@@ -1,6 +1,6 @@
 # OS integration
 
-`crates/tw-os` is everything that talks to the operating system on behalf of dictation: the global key listener, text insertion, permissions, the frontmost app and launch at login. One API per concern, with a `macos/`, `windows/` and `linux/` implementation behind `cfg`.
+`crates/tw-os` is everything that talks to the operating system on behalf of dictation: the global key listener, text insertion, permissions, the frontmost app, the focused field and launch at login. One API per concern, with a `macos/`, `windows/` and `linux/` implementation behind `cfg`.
 
 Two rules from the crate's docs:
 
@@ -14,6 +14,7 @@ Two rules from the crate's docs:
 | Global keys | CGEventTap ×2 | `WH_KEYBOARD_LL` hook | XInput2 raw events + passive grabs | Not possible (`Unsupported`) |
 | Insert (paste, type) | Pasteboard + posted key events | Win32 clipboard + `SendInput` | `arboard` + XTEST | Not possible (`Unsupported`) |
 | Frontmost app | NSWorkspace | Foreground window exe | `_NET_ACTIVE_WINDOW`, `WM_CLASS` | `None` |
+| Focused field | Accessibility (only when already granted) | UI Automation | AT-SPI | Unknown |
 | Permissions | Microphone, Accessibility, Input Monitoring | None (microphone toggle in settings) | None | None |
 | Launch at login | `SMAppService.mainApp` (needs a bundled `.app`) | `Run` registry key | XDG autostart entry | same |
 
@@ -77,6 +78,24 @@ The microphone is checked separately in the pipeline: if the samples are all zer
 `icons::app_icon_png(id)` returns an app's icon as PNG, with no permission: on macOS from the bundle `NSWorkspace` finds for the bundle id, drawn at 64 points; on Linux from the `Icon=` key of the `.desktop` entry named after the `WM_CLASS` or naming it in `StartupWMClass`, as a PNG from the hicolor theme or `pixmaps` (SVG icons aren't read). Windows returns `None` for now, and the Style page shows a plain tile.
 
 To teach Tiny Wispr a new app, add it to `BUILT_IN_APPS` in `crates/tw-core/src/groups.rs` with its display name and its ids on every platform (lowercased), and a case to the resolution table test.
+
+## Focused field (`focus.rs`)
+
+`focus::focused_field()` returns a `tw_core::FocusedField`: `editable` (`Yes`, `No` or `Unknown`) and `around`, a `CursorContext` with the text before the cursor, the selection and the text after. `before` and `after` keep the 500 characters nearest the cursor (`CONTEXT_CHARS`); the selection is kept up to 20,000 characters (`MAX_SELECTION_CHARS`) for Command Mode, and Polish sees only its first 500 (`CursorContext::for_polish`). `around` is `None` when the app doesn't expose the field's text; with `Some`, an empty selection means nothing is selected. Each OS call has a 250 ms timeout, so a hung app can't stall a dictation for long.
+
+It never prompts and is never stored. The dictation runtime reads it once per Dictation (`Desktop::focused_field`), after transcription, next to the frontmost app, and drops it when the Dictation ends. It is not written to history or any file.
+
+| | macOS | Windows | Linux X11 | Linux Wayland |
+| --- | --- | --- | --- | --- |
+| How | The system-wide `AXFocusedUIElement`, its `AXRole`, `AXSelectedTextRange`, then `AXStringForRange` (or the whole `AXValue` up to 200,000 UTF-16 units) | `IUIAutomation::GetFocusedElement`, its control type and `TextPattern` selection, with ranges moved 500 characters each way | The AT-SPI bus: the focused element inside the active window, found by walking the tree (at most 3,000 elements or 300 ms), and its `Text` interface | Not read |
+| Yes | Text field, text area, combo box, search field | Edit, document or combo box, unless read-only | The element has the editable state | |
+| No | Buttons, checkboxes, menus, sliders, lists, tables and similar controls without a text range | Buttons, checkboxes, menu items, list and tree items, tabs, links, images, sliders | Never: terminals and canvases often lack the editable state | |
+| Unknown | No Accessibility grant, no focused element, or any other role (a web area, a group) | Any other control type (Electron apps often report a pane) | Anything else, or no AT-SPI bus | Always |
+| Password fields | `AXSecureTextField`: `Yes`, text not read | `IsPassword`: `Yes`, text not read | Password role: `Yes`, text not read | |
+
+"No" is reported only where typing clearly can't land, so an app that describes its fields oddly still gets the paste. macOS checks `AXIsProcessTrusted()` first and answers unknown without the grant, which never shows the system dialog. Apps that don't implement the accessibility APIs (some Electron apps until a screen reader turns them on, games, many terminals on Windows) answer unknown or give no text.
+
+Not exercised live yet: the readers were tested through their pure parts and the runtime's stand-in. Windows and Linux are checked by `cargo clippy --target`.
 
 ## Launch at login (`autostart.rs`)
 

@@ -4,7 +4,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tw_core::Settings;
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
 use tw_core::groups;
 use tw_core::instructions::InstructionLayers;
@@ -12,6 +11,7 @@ use tw_core::settings::Languages;
 use tw_core::text::count_words;
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::polish::PolishRequest;
+use tw_core::{CursorContext, Settings};
 use tw_stt::{SttError, TranscribeOptions};
 
 use super::{Deps, Polisher};
@@ -63,6 +63,7 @@ pub fn process(
     }
 
     let app = deps.desktop.frontmost_app();
+    let field = deps.desktop.focused_field();
     let group = app.as_ref().map_or_else(
         || groups::group_by_id(groups::OTHER_GROUP_ID, &settings.app_groups),
         |app| groups::group_for_app(app.id.as_deref(), &app.name, &settings.app_groups),
@@ -83,6 +84,7 @@ pub fn process(
         PolishContext {
             vocabulary,
             instructions: deps.data.instructions.layers(),
+            cursor_context: field.around.as_ref().and_then(CursorContext::for_polish),
         },
         polish_started,
         skip_polish,
@@ -111,6 +113,9 @@ pub struct PolishContext {
     /// Dictionary words to keep as spelled.
     pub vocabulary: Vec<String>,
     pub instructions: InstructionLayers,
+    /// The text around the cursor in the focused field, for this Dictation
+    /// only.
+    pub cursor_context: Option<CursorContext>,
 }
 
 /// Whisper's cleaned text to the text to insert: everything before Polish,
@@ -136,6 +141,7 @@ pub fn format(
         vocabulary: polish.vocabulary,
         placeholders: Vec::new(),
         instructions: polish.instructions,
+        cursor_context: polish.cursor_context,
         reasoning_model: false,
     };
     let requests = prepared.requests(&base);

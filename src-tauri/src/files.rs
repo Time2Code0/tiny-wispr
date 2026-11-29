@@ -371,6 +371,7 @@ impl Job {
                 pipeline::PolishContext {
                     vocabulary: vocabulary.clone(),
                     instructions: instructions.clone(),
+                    cursor_context: None,
                 },
                 &polish_started,
                 &AtomicBool::new(false),

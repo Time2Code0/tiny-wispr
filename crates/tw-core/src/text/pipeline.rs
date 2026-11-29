@@ -469,6 +469,7 @@ mod tests {
             group_type: GroupType::Messages,
             vocabulary: vec!["Tiny Wispr".into()],
             placeholders: vec![],
+            cursor_context: None,
             instructions: Default::default(),
             reasoning_model: false,
         }
