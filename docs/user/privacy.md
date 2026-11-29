@@ -37,6 +37,7 @@ Everything is kept in one folder:
 | `history.json` | Dictation history and the numbers behind your stats |
 | `dictionary.json` | Your dictionary |
 | `snippets.json` | Your snippets |
+| `instructions/user.md` | Your instructions for the language model, as plain Markdown |
 | `network-log.json` | The network activity list |
 | `models/whisper/`, `models/llm/` | Downloaded and imported models |
 

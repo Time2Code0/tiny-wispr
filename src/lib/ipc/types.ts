@@ -145,6 +145,23 @@ export interface SnippetInput {
   trigger: string;
 }
 
+// ── instructions (tw_core::instructions) ─────────────────────────────────
+
+/** Characters per Instructions layer; longer files are cut here. */
+export const MAX_INSTRUCTIONS_CHARS = 1000;
+
+/** Which layer of Instructions a file holds. */
+export type InstructionsScope =
+  | { kind: "user" }
+  | { id: string; kind: "group" }
+  | { id: string; kind: "app" };
+
+export interface InstructionsText {
+  text: string;
+  /** The file was longer than the limit and `text` is its start. */
+  truncated: boolean;
+}
+
 // ── settings (tw_core::settings) ─────────────────────────────────────────
 
 export type DictationMode = "hold" | "handsFree";
@@ -566,6 +583,11 @@ export interface Commands {
   /** The running file job's latest progress; null when none runs. */
   get_file_transcription: { args: undefined; result: FileProgress | null };
   get_hardware_info: { args: undefined; result: HardwareInfo };
+  /** One Instructions layer, cut at the limit. */
+  get_instructions: {
+    args: { scope: InstructionsScope };
+    result: InstructionsText;
+  };
   get_listener_status: { args: undefined; result: ListenerStatus };
   get_permissions: { args: undefined; result: Permissions };
   get_recommendation: { args: undefined; result: Recommendation };
@@ -610,6 +632,11 @@ export interface Commands {
     result: boolean;
   };
   /** The pill's interactive areas; clicks anywhere else pass through. */
+  /** Saves one Instructions layer, cut at the limit; empty removes it. */
+  set_instructions: {
+    args: { scope: InstructionsScope; text: string };
+    result: InstructionsText;
+  };
   set_pill_hit_regions: { args: { rects: PillRect[] }; result: null };
   start_dictation: { args: { mode: DictationMode }; result: null };
   start_hotkey_capture: { args: undefined; result: null };

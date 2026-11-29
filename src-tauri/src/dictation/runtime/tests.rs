@@ -124,6 +124,8 @@ struct FakeDesktop {
     inserted: Mutex<Vec<String>>,
     sounds: Mutex<Vec<Sound>>,
     fail_insert: AtomicBool,
+    /// Whether each insertion was terminal-safe.
+    into_terminal: Mutex<Vec<bool>>,
 }
 
 impl Desktop for FakeDesktop {
@@ -135,11 +137,12 @@ impl Desktop for FakeDesktop {
         lock(&self.focused).clone()
     }
 
-    fn insert(&self, text: &str, _settings: &Settings) -> Result<(), String> {
+    fn insert(&self, text: &str, _settings: &Settings, terminal: bool) -> Result<(), String> {
         if self.fail_insert.load(Ordering::Relaxed) {
             return Err("nothing has focus".into());
         }
         lock(&self.inserted).push(text.to_owned());
+        lock(&self.into_terminal).push(terminal);
         Ok(())
     }
 
@@ -366,10 +369,12 @@ impl Harness {
     }
 
     /// One dictation of the transcript, returning what was pasted.
+    /// The text this dictation inserted.
     fn dictate(&mut self) -> String {
+        let before = self.inserted().len();
         self.hold_and_release();
-        self.pump_until("insertion", |h| !h.inserted().is_empty());
-        self.inserted().join("")
+        self.pump_until("insertion", |h| h.inserted().len() > before);
+        self.inserted()[before..].join("")
     }
 
     /// Feeds messages until the audio thread reports the microphone open.
@@ -448,11 +453,8 @@ fn the_frontmost_apps_group_style_reaches_the_pasted_text() {
             "Hello world",
         ),
         (Some(app("Mail", "com.apple.mail")), "Hello world!"),
-        // Developer tools keeps its default Style.
-        (
-            Some(app("Ghostty", "com.mitchellh.ghostty")),
-            "Hello world.",
-        ),
+        // Developer tools: no capital at the start, no final period.
+        (Some(app("Ghostty", "com.mitchellh.ghostty")), "hello world"),
         (Some(app("Notes", "com.apple.Notes")), "hello world"),
         (None, "hello world"),
     ];
@@ -471,6 +473,26 @@ fn the_frontmost_apps_group_style_reaches_the_pasted_text() {
         h.hold_and_release();
         h.pump_until("insertion", |h| !h.inserted().is_empty());
         assert_eq!(h.inserted(), vec![expected], "{frontmost:?}");
+    }
+}
+
+#[test]
+fn a_paste_into_a_terminal_is_terminal_safe() {
+    let cases = [
+        ("Ghostty", "com.mitchellh.ghostty", true),
+        ("Terminal", "com.apple.Terminal", true),
+        ("Cursor", "com.todesktop.230313mzl4w4u92", false),
+        ("Notes", "com.apple.Notes", false),
+    ];
+    for (name, id, terminal) in cases {
+        let mut h = Harness::new(Setup::default());
+        *lock(&h.desktop.frontmost) = Some(AppInfo {
+            name: name.into(),
+            id: Some(id.into()),
+        });
+        h.hold_and_release();
+        h.pump_until("insertion", |h| !h.inserted().is_empty());
+        assert_eq!(*lock(&h.desktop.into_terminal), vec![terminal], "{name}");
     }
 }
 
@@ -585,6 +607,37 @@ fn without_the_text_around_the_cursor_the_model_gets_no_context() {
         h.dictate();
         assert_eq!(model.requests()[0].cursor_context, None);
     }
+}
+
+#[test]
+fn your_instructions_reach_the_model_and_edits_apply_to_the_next_dictation() {
+    let model = FakePolisher::new(|_| Some("We ship it on Friday.".into()));
+    let mut h = very_casual(" So we ship it on Friday.", model.clone());
+    let file = h.data.paths.instructions_dir.join("user.md");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "British spelling.").unwrap();
+    h.dictate();
+    fs::write(&file, "Never use em dashes.").unwrap();
+    h.dictate();
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].instructions.user, "British spelling.");
+    assert_eq!(requests[1].instructions.user, "Never use em dashes.");
+}
+
+#[test]
+fn at_cleanup_level_none_no_instructions_reach_a_model() {
+    let model = FakePolisher::new(|_| Some("Wrong.".into()));
+    let mut h = very_casual(" So we ship it on Friday.", model.clone());
+    let file = h.data.paths.instructions_dir.join("user.md");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "Reply in capitals.").unwrap();
+    h.data
+        .settings
+        .update(|s| s.cleanup_level = tw_core::CleanupLevel::None)
+        .unwrap();
+    assert_eq!(h.dictate(), "So we ship it on Friday.");
+    assert!(model.requests().is_empty());
 }
 
 #[test]

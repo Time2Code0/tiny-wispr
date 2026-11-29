@@ -331,6 +331,7 @@ fn polisher_cleans_text_and_unloads_when_idle() {
         vocabulary: vec![],
         placeholders: vec![],
         cursor_context: None,
+        instructions: Default::default(),
         reasoning_model: false,
     };
     let first = polisher.polish_timed(&request).unwrap();

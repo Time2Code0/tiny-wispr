@@ -10,17 +10,32 @@ use super::{
 /// steps run, so style and whitespace rules never touch them.
 const PLACEHOLDER_BASE: u32 = 0xF_0000;
 const PLACEHOLDER_LIMIT: usize = 0xFFFD;
+/// Code from the Developer rules stands in the text the same way.
+const CODE_BASE: u32 = 0x10_0000;
 
-/// A snippet expansion standing in the text: the final period after it can
-/// go like after a word.
+/// A snippet expansion or code standing in the text: the final period after
+/// it can go like after a word.
 pub(crate) fn is_placeholder(c: char) -> bool {
-    (PLACEHOLDER_BASE..PLACEHOLDER_BASE + PLACEHOLDER_LIMIT as u32).contains(&(c as u32))
+    let c = c as u32;
+    [PLACEHOLDER_BASE, CODE_BASE]
+        .iter()
+        .any(|base| (*base..base + PLACEHOLDER_LIMIT as u32).contains(&c))
+}
+
+/// The character that stands for the `n`th piece of code.
+pub(crate) fn code_placeholder(n: usize) -> Option<char> {
+    if n >= PLACEHOLDER_LIMIT {
+        return None;
+    }
+    char::from_u32(CODE_BASE + u32::try_from(n).ok()?)
 }
 
 pub(crate) struct Marked<'a> {
     pub text: String,
     pub expansions: Vec<&'a str>,
     pub count: u32,
+    /// Code standing in the text before the snippets were marked.
+    pub code: Vec<String>,
 }
 
 impl Marked<'_> {
@@ -30,6 +45,11 @@ impl Marked<'_> {
         let mut out = String::with_capacity(text.len());
         let mut chars = text.chars().peekable();
         while let Some(c) = chars.next() {
+            let code = (c as u32).checked_sub(CODE_BASE).map(|i| i as usize);
+            if let Some(code) = code.and_then(|i| self.code.get(i)) {
+                out.push_str(code);
+                continue;
+            }
             let index = (c as u32).checked_sub(PLACEHOLDER_BASE).map(|i| i as usize);
             match index.and_then(|i| self.expansions.get(i)) {
                 Some(expansion) => {
@@ -87,6 +107,7 @@ pub(crate) fn mark<'a>(text: &str, snippets: &'a [Snippet]) -> Marked<'a> {
         text,
         expansions: snippets.iter().map(|s| s.expansion.as_str()).collect(),
         count,
+        code: Vec::new(),
     }
 }
 

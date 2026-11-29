@@ -7,7 +7,7 @@ describe("mock test_polish", () => {
     ["formal", "writing", "Thanks for the update."],
     ["casual", "messages", "Thanks for the update"],
     ["casual", "email", "Thanks for the update."],
-    ["casual", "developer", "Thanks for the update."],
+    ["casual", "developer", "thanks for the update"],
     ["veryCasual", "email", "thanks for the update"],
     ["excited", "messages", "Thanks for the update!"],
   ] as const)("%s in %s", (style, groupType, expected) => {

@@ -1,5 +1,6 @@
 use tauri::State;
 use tw_core::groups;
+use tw_core::instructions::{InstructionsScope, InstructionsText};
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::{
     DictionaryEntryInput, MAX_EXPANSION_CHARS, MAX_PHRASE_CHARS, SnippetInput, StyleExample,
@@ -33,6 +34,23 @@ pub fn delete_dictionary_entry(state: State<'_, AppState>, id: String) -> Comman
         .data
         .dictionary
         .try_update(|entries| remove_by(entries, |e| e.id == id))
+}
+
+/// One Instructions layer, cut at the limit; `truncated` when the file is
+/// longer.
+#[tauri::command]
+pub fn get_instructions(state: State<'_, AppState>, scope: InstructionsScope) -> InstructionsText {
+    state.data.instructions.read(&scope)
+}
+
+/// Saves one Instructions layer, cut at the limit, and returns what was saved.
+#[tauri::command]
+pub fn set_instructions(
+    state: State<'_, AppState>,
+    scope: InstructionsScope,
+    text: String,
+) -> CommandResult<InstructionsText> {
+    Ok(state.data.instructions.write(&scope, &text)?)
 }
 
 #[tauri::command]

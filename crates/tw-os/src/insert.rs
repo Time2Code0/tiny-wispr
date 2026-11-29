@@ -1,6 +1,7 @@
 //! Text insertion into the focused app: clipboard-preserving paste, or typed
 //! keystrokes for apps that block paste.
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -13,6 +14,8 @@ use crate::{Result, platform};
 pub const CLIPBOARD_RESTORE_MS: u64 = 500;
 /// How long insertion waits for the hotkey's modifiers to be let go.
 pub const MODIFIER_RELEASE_TIMEOUT_MS: u64 = 1000;
+/// Longer text goes into a terminal as one paste, even when typing.
+pub const TERMINAL_TYPING_MAX_CHARS: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InsertOptions {
@@ -24,6 +27,8 @@ pub struct InsertOptions {
     /// Synthesising while the user still holds the hotkey's modifiers would
     /// turn ⌘V into Fn⌘V. Insertion goes ahead anyway after this long.
     pub modifier_timeout: Duration,
+    /// The focused app is a terminal: see [`insert_text`].
+    pub terminal: bool,
 }
 
 impl Default for InsertOptions {
@@ -33,6 +38,7 @@ impl Default for InsertOptions {
             restore_clipboard: true,
             restore_after: Duration::from_millis(CLIPBOARD_RESTORE_MS),
             modifier_timeout: Duration::from_millis(MODIFIER_RELEASE_TIMEOUT_MS),
+            terminal: false,
         }
     }
 }
@@ -41,13 +47,33 @@ impl Default for InsertOptions {
 /// sent (the modifier wait plus a few tens of milliseconds); the clipboard
 /// restore runs on a background thread. Call it off the main thread.
 ///
+/// In a terminal the text never ends with a line break, so it never runs a
+/// command, and long or multi-line text is pasted rather than typed.
+///
 /// Fails with `PermissionMissing(Accessibility)` on macOS without the
 /// permission, and `Unsupported` on Wayland. Never prompts.
 pub fn insert_text(text: &str, options: &InsertOptions) -> Result<()> {
+    let (text, options) = terminal_safe(text, options);
     if text.is_empty() {
         return Ok(());
     }
-    platform::insert::insert_text(text, options)
+    platform::insert::insert_text(&text, &options)
+}
+
+/// Terminal-safe paste. A paste reaches the shell or agent CLI as one
+/// bracketed paste: the terminal adds the markers itself when the program
+/// asked for them. Markers in the pasted text would not work, since
+/// terminals strip escape characters from pastes.
+fn terminal_safe<'t>(text: &'t str, options: &InsertOptions) -> (Cow<'t, str>, InsertOptions) {
+    if !options.terminal {
+        return (Cow::Borrowed(text), options.clone());
+    }
+    let text = text.trim_end();
+    let mut options = options.clone();
+    if text.contains('\n') || text.chars().count() > TERMINAL_TYPING_MAX_CHARS {
+        options.method = InsertionMethod::Paste;
+    }
+    (Cow::Borrowed(text), options)
 }
 
 /// Puts `text` on the clipboard as an ordinary entry, for "Press ⌃⌘V to
@@ -302,6 +328,56 @@ mod tests {
             .expect("restore scheduled")
             .join()
             .expect("restore thread");
+    }
+
+    #[test]
+    fn terminal_paste_never_ends_with_a_line_break() {
+        let terminal = InsertOptions {
+            terminal: true,
+            ..InsertOptions::default()
+        };
+        let cases = [
+            ("ls -l\n", "ls -l"),
+            ("ls -l\r\n\n", "ls -l"),
+            ("echo hi\n  ", "echo hi"),
+            ("git status", "git status"),
+            ("line one\nline two\n", "line one\nline two"),
+            ("\n", ""),
+        ];
+        for (text, want) in cases {
+            let (safe, options) = terminal_safe(text, &terminal);
+            assert_eq!(safe, want, "{text:?}");
+            assert_eq!(options, terminal);
+        }
+        let other = InsertOptions::default();
+        assert_eq!(terminal_safe("ls -l\n", &other), ("ls -l\n".into(), other));
+    }
+
+    #[test]
+    fn long_or_multiline_text_is_pasted_into_a_terminal_even_when_typing() {
+        let typing = InsertOptions {
+            method: InsertionMethod::Type,
+            terminal: true,
+            ..InsertOptions::default()
+        };
+        let pasted = InsertOptions {
+            method: InsertionMethod::Paste,
+            ..typing.clone()
+        };
+        let long = "word ".repeat(30);
+        let cases = [
+            ("git status", &typing),
+            ("line one\nline two", &pasted),
+            (long.as_str(), &pasted),
+        ];
+        for (text, want) in cases {
+            assert_eq!(&terminal_safe(text, &typing).1, want, "{text:?}");
+        }
+        let elsewhere = InsertOptions {
+            terminal: false,
+            ..typing.clone()
+        };
+        assert_eq!(terminal_safe(&long, &elsewhere).1, elsewhere);
     }
 
     #[test]

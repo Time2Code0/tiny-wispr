@@ -59,6 +59,8 @@ Paste method:
 
 Type method: send the text as keystrokes. macOS Quartz keeps at most 20 UTF-16 units of a keyboard event's string, so text is chunked (`MAX_UNICODE_UNITS`), and shortcut events are spaced 15 ms apart because remote desktop and VM clients read a burst posted in one instant as the bare key.
 
+Terminal-safe paste (`terminal_safe`): when `InsertOptions::terminal` is set, trailing whitespace and line breaks are trimmed so a paste never runs a command, and text with a line break or over `TERMINAL_TYPING_MAX_CHARS` (100) characters uses the paste method even when the user chose typing. The terminal wraps a paste in bracketed-paste markers itself when the shell or agent CLI asked for them, so the text arrives as one block; markers inside the text would not help, since terminals strip escape characters from pasted text. The runtime sets `terminal` when the frontmost app at insertion time is a known terminal (`tw_core::groups::is_terminal`, from the built-in app table, whatever group the user put it in).
+
 If insertion fails, the machine raises the "Couldn't paste. Press ⌃⌘V" notice and keeps the text for paste-last.
 
 ## Permissions (`permissions.rs`)

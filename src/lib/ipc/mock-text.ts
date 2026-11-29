@@ -1,5 +1,7 @@
 import type { CleanupLevel, GroupType, WritingStyle } from "./types";
 
+import { finishDeveloper, formatDeveloper } from "./mock-developer";
+
 const WHITESPACE = /\s+/g;
 const TERMINAL = /[.!?…]$/;
 const FINAL_PERIOD = /\.$/;
@@ -16,9 +18,23 @@ export function modelTimeLimitMs(words: number): number {
 /**
  * A rough stand-in for the rule-based pipeline behind `test_polish`: it
  * capitalises and sets the final punctuation by style, so the Style page's
- * example changes in the browser. The app does much more.
+ * example changes in the browser, and applies the Developer rules in
+ * Developer groups. The app does much more.
  */
 export function approximatePolish(
+  text: string,
+  level: CleanupLevel,
+  style: WritingStyle,
+  groupType: GroupType
+): string {
+  if (groupType !== "developer" || level === "none") {
+    return styled(text, level, style, groupType);
+  }
+  const coded = formatDeveloper(text.replace(WHITESPACE, " ").trim());
+  return finishDeveloper(styled(coded, level, style, groupType));
+}
+
+function styled(
   text: string,
   level: CleanupLevel,
   style: WritingStyle,

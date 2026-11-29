@@ -54,7 +54,7 @@ Tests never open the microphone, create an event tap or prompt for a permission.
 - `TINY_WISPR_NETWORK_TESTS=1` turns on the catalog URL check and a real resumed download.
 - `TINY_WISPR_UPDATE_URL=<latest.json URL>` points the updater at another manifest, such as a prerelease's, to test an update.
 - Debug builds have a scripted run of one dictation through the real runtime: `TINY_WISPR_SMOKE=<wav> TINY_WISPR_SMOKE_OUT=<txt> TINY_WISPR_MODELS_DIR=<dir> TINY_WISPR_DATA_DIR=<dir> target/debug/tiny-wispr`. It writes the inserted text to the out file and exits with 0. Put `{"llmModel":"<catalog id>"}` in `<data dir>/settings.json` to include polish.
-- `cargo run -p tw-llm --example polish_eval` scores a language model on 36 dictated transcripts.
+- `cargo run -p tw-llm --example polish_eval` scores a language model on 40 dictated transcripts.
 
 ## IPC
 

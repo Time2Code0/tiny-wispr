@@ -299,6 +299,7 @@ impl Job {
             })?;
         let dictionary = self.deps.data.dictionary.get();
         let snippets = self.deps.data.snippets.get();
+        let instructions = self.deps.data.instructions.layers();
         let vocabulary: Vec<String> = dictionary.iter().map(|e| e.word.clone()).collect();
         let options = pipeline::transcribe_options(&settings, &vocabulary);
         let mut paragraphs = Vec::new();
@@ -366,8 +367,11 @@ impl Job {
                 &settings,
                 &ctx,
                 raw,
-                vocabulary.clone(),
-                None,
+                pipeline::PolishContext {
+                    vocabulary: vocabulary.clone(),
+                    instructions: instructions.clone(),
+                    cursor_context: None,
+                },
                 &polish_started,
                 &AtomicBool::new(false),
             );

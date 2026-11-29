@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
 use tw_core::groups;
+use tw_core::instructions::InstructionLayers;
 use tw_core::settings::Languages;
 use tw_core::text::count_words;
 use tw_core::text::pipeline::{self, PipelineContext};
@@ -79,8 +80,11 @@ pub fn process(
         &settings,
         &ctx,
         &raw,
-        vocabulary,
-        field.around.as_ref().and_then(CursorContext::for_polish),
+        PolishContext {
+            vocabulary,
+            instructions: deps.data.instructions.layers(),
+            cursor_context: field.around.as_ref().and_then(CursorContext::for_polish),
+        },
         polish_started,
         skip_polish,
     );
@@ -103,23 +107,27 @@ pub fn transcribe_options(settings: &Settings, vocabulary: &[String]) -> Transcr
     }
 }
 
+/// What the language model is told besides the text and the Style.
+pub struct PolishContext {
+    /// Dictionary words to keep as spelled.
+    pub vocabulary: Vec<String>,
+    pub instructions: InstructionLayers,
+    /// The text around the cursor in the focused field, for this Dictation
+    /// only.
+    pub cursor_context: Option<CursorContext>,
+}
+
 /// Whisper's cleaned text to the text to insert: everything before Polish,
 /// then Polish part by part when a language model is selected, then the
-/// steps after it. `cursor_context` is what the model sees around the
-/// cursor. A part the model fails on, or doesn't answer before
+/// steps after it. A part the model fails on, or doesn't answer before
 /// `skip` is set, gets the Style rules instead. Returns the text and the
 /// number of fixes made.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "each is one input to the Polish request; tickets keep adding them"
-)]
 pub fn format(
     polisher: &dyn Polisher,
     settings: &Settings,
     ctx: &PipelineContext,
     raw: &str,
-    vocabulary: Vec<String>,
-    cursor_context: Option<CursorContext>,
+    polish: PolishContext,
     polish_started: &dyn Fn(u32),
     skip: &AtomicBool,
 ) -> (String, u32) {
@@ -129,9 +137,10 @@ pub fn format(
         level: ctx.level,
         style: ctx.style,
         group_type: ctx.group_type,
-        vocabulary,
+        vocabulary: polish.vocabulary,
         placeholders: Vec::new(),
-        cursor_context,
+        instructions: polish.instructions,
+        cursor_context: polish.cursor_context,
         reasoning_model: false,
     };
     let requests = prepared.requests(&base);

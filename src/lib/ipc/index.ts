@@ -8,6 +8,7 @@ import type {
   Events,
   Hotkey,
   HotkeyAction,
+  InstructionsScope,
   MainRoute,
   ModelKind,
   PermissionKind,
@@ -171,6 +172,12 @@ export const deleteSnippet = (id: string) =>
   backend.invoke("delete_snippet", { id });
 export const testPolish = (text: string, groupId: string | null = null) =>
   backend.invoke("test_polish", { groupId, text });
+
+// instructions
+export const getInstructions = (scope: InstructionsScope) =>
+  backend.invoke("get_instructions", { scope });
+export const setInstructions = (scope: InstructionsScope, text: string) =>
+  backend.invoke("set_instructions", { scope, text });
 
 // app groups
 export const listAppGroups = () => backend.invoke("list_app_groups", undefined);

@@ -1,19 +1,22 @@
 //! The steps of the dictation pipeline around Polish (ADR 0001).
 //!
 //! Order: Basic cleanup (`format_spoken`, `remove_fillers`) → `apply_dictionary`
-//! → Snippets, each expansion replaced by a placeholder → Polish (outside this
-//! module) → `apply_dictionary` again → expansions back → whitespace. Without
-//! a language model, or when Polish fails, the Style rules run instead of
-//! Polish. At [`CleanupLevel::None`] only the dictionary and snippets run.
+//! → Developer rules (Developer groups only) → Snippets, each expansion and
+//! each piece of code replaced by a placeholder → Polish (outside this module)
+//! → `apply_dictionary` again → `finish_developer` (Developer groups only) →
+//! expansions and code back → whitespace. Without a language model, or when
+//! Polish fails, the Style rules run instead of Polish. At
+//! [`CleanupLevel::None`] only the dictionary and snippets run.
 
 use serde::{Deserialize, Serialize};
 
 use super::polish::{self, PolishRequest};
 use super::snippets::{Marked, is_placeholder};
 use super::{CleanupLevel, DictionaryEntry, Snippet, WritingStyle};
-use super::{dictionary, fillers, snippets, spoken, style};
+use super::{developer, dictionary, fillers, snippets, spoken, style};
 use crate::groups::GroupType;
 
+pub use super::developer::{finish_developer, format_developer};
 pub use super::dictionary::apply_dictionary;
 pub use super::fillers::remove_fillers;
 pub use super::snippets::expand_snippets;
@@ -122,8 +125,20 @@ pub fn prepare<'a>(raw: &str, ctx: &PipelineContext<'a>) -> Prepared<'a> {
         (text, spoken_commands, fillers_removed)
     };
     let (text, dictionary_fixes) = dictionary::apply(&text, ctx.dictionary);
+    let developer = developer_rules(ctx);
+    let (text, code, developer_commands) = if developer {
+        let coded = developer::code(&text, &dictionary::proper_nouns(ctx.dictionary));
+        let count = coded.count;
+        let (text, code) = coded.mark();
+        (text, code, count)
+    } else {
+        (text, Vec::new(), 0)
+    };
+    // Project file names and skill names (#18, #19) are matched here, after
+    // the symbols and case commands and before the snippets.
     let alone = snippets::alone(&text, ctx.snippets);
-    let marked = snippets::mark(&text, ctx.snippets);
+    let mut marked = snippets::mark(&text, ctx.snippets);
+    marked.code = code;
     let polish = alone.is_none() && polish::should_polish(&marked.text, ctx.level);
     let parts = if polish {
         polish::split_for_polish(&marked.text)
@@ -137,7 +152,7 @@ pub fn prepare<'a>(raw: &str, ctx: &PipelineContext<'a>) -> Prepared<'a> {
         level: ctx.level,
         alone,
         fixes: Fixes {
-            spoken_commands,
+            spoken_commands: spoken_commands + developer_commands,
             fillers_removed,
             dictionary_fixes,
             snippets_expanded: if alone.is_some() { 1 } else { marked.count },
@@ -181,7 +196,7 @@ impl Prepared<'_> {
             } else {
                 Vec::new()
             };
-            if polished.iter().all(Option::is_none) {
+            let marked = if polished.iter().all(Option::is_none) {
                 self.styled(&self.marked.text, ctx)
             } else {
                 let parts: Vec<String> = self
@@ -191,13 +206,19 @@ impl Prepared<'_> {
                     .map(|(part, answer)| match answer {
                         Some(text) => {
                             let (text, _) = dictionary::apply(&text, ctx.dictionary);
-                            self.marked.restore(&normalize_whitespace(&text))
+                            normalize_whitespace(&text)
                         }
                         None => self.styled(&part.marked, ctx),
                     })
                     .collect();
                 parts.join("\n\n")
-            }
+            };
+            let marked = if developer_rules(ctx) {
+                developer::finish_developer(&marked, ctx.dictionary)
+            } else {
+                marked
+            };
+            self.marked.restore(&marked)
         };
         Processed {
             text,
@@ -205,11 +226,17 @@ impl Prepared<'_> {
         }
     }
 
-    /// The Style rules on marked text, with the expansions put back.
+    /// The Style rules on marked text.
     fn styled(&self, marked: &str, ctx: &PipelineContext<'_>) -> String {
         let styled = style::apply_style_with(marked, ctx.style, ctx.group_type, ctx.dictionary);
-        self.marked.restore(&normalize_whitespace(&styled))
+        normalize_whitespace(&styled)
     }
+}
+
+/// Spoken symbols, case commands and the finishing rules: Basic cleanup for
+/// the Developer Group type.
+fn developer_rules(ctx: &PipelineContext<'_>) -> bool {
+    ctx.group_type == GroupType::Developer && ctx.level != CleanupLevel::None
 }
 
 /// The whole pipeline without a language model.
@@ -439,6 +466,7 @@ mod tests {
             vocabulary: vec!["Tiny Wispr".into()],
             placeholders: vec![],
             cursor_context: None,
+            instructions: Default::default(),
             reasoning_model: false,
         }
     }
@@ -502,6 +530,98 @@ mod tests {
             text,
             "I built Tiny Wispr. See https://cal.example.com/Amelia  "
         );
+    }
+
+    #[test]
+    fn developer_groups_turn_spoken_symbols_and_case_commands_into_code() {
+        let dictionary = [entry("Kubernetes", Some("cooper netties"), 1)];
+        let snippets = [snippet("my repo", "https://example.com/Amelia/app")];
+        let c = ctx(
+            CleanupLevel::Light,
+            WritingStyle::Formal,
+            GroupType::Developer,
+            &dictionary,
+            &snippets,
+        );
+        let cases = [
+            (
+                "Open src slash lib slash ipc dot ts.",
+                "open src/lib/ipc.ts",
+            ),
+            (
+                "Um, rename camel case user id to snake case user id.",
+                "rename userId to user_id",
+            ),
+            (
+                "Cooper netties dot yaml is broken.",
+                "Kubernetes.yaml is broken",
+            ),
+            ("Clone my repo.", "clone https://example.com/Amelia/app"),
+            ("Is it “done”?", "is it \"done\"?"),
+            (
+                "Git push dash dash force, then check the logs.",
+                "git push --force, then check the logs",
+            ),
+        ];
+        for (raw, want) in cases {
+            assert_eq!(run(raw, &c), want, "no model: {raw:?}");
+        }
+        let fixes = run_with_fixes("src slash lib and camel case user id", &c).fixes;
+        assert_eq!(fixes.spoken_commands, 2);
+    }
+
+    #[test]
+    fn the_model_cannot_undo_developer_rules() {
+        let c = ctx(
+            CleanupLevel::Light,
+            WritingStyle::Formal,
+            GroupType::Developer,
+            &[],
+            &[],
+        );
+        let (requests, text) = polished(
+            "Please open src slash lib dot ts and fix camel case user id.",
+            &c,
+            |_| Some("Please open [[1]] and fix [[2]].".into()),
+        );
+        assert_eq!(requests[0].text, "Please open [[1]] and fix [[2]].");
+        assert_eq!(requests[0].placeholders, ["[[1]]", "[[2]]"]);
+        assert_eq!(text, "please open src/lib.ts and fix userId");
+        let (_, text) = polished("Please run the tests for me now.", &c, |_| {
+            Some("“Please” run the tests for me now.".into())
+        });
+        assert_eq!(text, "\"please\" run the tests for me now");
+        let (_, text) = polished("Please open src slash lib dot ts now.", &c, |_| {
+            Some("Please open src/lib.ts now.".into())
+        });
+        assert_eq!(text, "please open src/lib.ts now", "lost placeholder");
+    }
+
+    #[test]
+    fn symbol_words_stay_words_outside_developer_groups() {
+        let raw =
+            "Meet me at the dash, then dot the i, slash prices and star in camel case user id.";
+        for group_type in [GroupType::Messages, GroupType::Email, GroupType::Writing] {
+            let c = ctx(
+                CleanupLevel::Light,
+                WritingStyle::Formal,
+                group_type,
+                &[],
+                &[],
+            );
+            assert_eq!(run(raw, &c), raw, "no model: {group_type:?}");
+            let (requests, _) = polished(raw, &c, |_| None);
+            assert_eq!(requests[0].text, raw, "model: {group_type:?}");
+            assert!(requests[0].placeholders.is_empty());
+        }
+        let raw_level = ctx(
+            CleanupLevel::None,
+            WritingStyle::Formal,
+            GroupType::Developer,
+            &[],
+            &[],
+        );
+        assert_eq!(run("src slash lib.", &raw_level), "src slash lib.");
     }
 
     #[test]
