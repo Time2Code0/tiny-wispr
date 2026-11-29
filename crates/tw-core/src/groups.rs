@@ -76,16 +76,39 @@ pub struct AppGroup {
     pub use_project_names: bool,
 }
 
-/// The user's changes to one group's settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// The user's changes to one built-in group.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GroupChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_type: Option<GroupType>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<WritingStyle>,
     /// Only `false` is stored; on is the default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub use_project_names: Option<bool>,
+    /// The user deleted the group: its default apps go to Other.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
 }
+
+/// A group the user created.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomGroup {
+    pub id: String,
+    pub name: String,
+    pub group_type: GroupType,
+    pub style: WritingStyle,
+    /// Only `false` is stored; on is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_project_names: Option<bool>,
+}
+
+/// The longest group name, in characters.
+pub const MAX_GROUP_NAME_CHARS: usize = 40;
 
 /// Where the user put one app themselves.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,13 +127,26 @@ pub struct AppPlacement {
 pub struct AppGroupChanges {
     pub groups: BTreeMap<String, GroupChange>,
     pub apps: BTreeMap<String, AppPlacement>,
+    /// The groups the user created, in the order they were created.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom: Vec<CustomGroup>,
+    /// The number in the last created group's id, so a deleted group's id
+    /// is never given out again.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub last_custom_id: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Argument of `update_app_group`: the fields to change, absent ones are
 /// left alone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppGroupUpdate {
+    pub name: Option<String>,
+    pub group_type: Option<GroupType>,
     pub style: Option<WritingStyle>,
     pub use_project_names: Option<bool>,
 }
@@ -132,6 +168,14 @@ pub enum GroupError {
     NotFound,
     #[error("That app has no name or id")]
     NoApp,
+    #[error("Other can't be renamed or deleted")]
+    Reserved,
+    #[error("Enter a name for the group")]
+    EmptyName,
+    #[error("Use 40 characters or fewer")]
+    NameTooLong,
+    #[error("There's already a group with that name")]
+    NameTaken,
 }
 
 struct BuiltInGroup {
@@ -342,36 +386,130 @@ const BUILT_IN_APPS: &[BuiltInApp] = &[
 ];
 
 impl AppGroupChanges {
+    /// Changes the fields of group `id` that `update` sets. Other can't be
+    /// renamed. Nothing changes when any field is refused.
     pub fn update(&mut self, id: &str, update: AppGroupUpdate) -> Result<(), GroupError> {
-        built_in_group(id).ok_or(GroupError::NotFound)?;
-        if let Some(style) = update.style {
-            self.set_style(id, style)?;
+        if !self.exists(id) {
+            return Err(GroupError::NotFound);
         }
-        if let Some(on) = update.use_project_names {
-            let change = self.groups.entry(id.to_owned()).or_default();
-            change.use_project_names = (!on).then_some(false);
-            if *change == GroupChange::default() {
-                self.groups.remove(id);
+        let name = match update.name {
+            Some(_) if id == OTHER_GROUP_ID => return Err(GroupError::Reserved),
+            Some(name) => Some(self.check_name(&name, Some(id))?),
+            None => None,
+        };
+        let project_names = update.use_project_names.map(|on| (!on).then_some(false));
+        if let Some(custom) = self.custom.iter_mut().find(|g| g.id == id) {
+            if let Some(name) = name {
+                custom.name = name;
             }
+            if let Some(group_type) = update.group_type {
+                custom.group_type = group_type;
+            }
+            if let Some(style) = update.style {
+                custom.style = style;
+            }
+            if let Some(off) = project_names {
+                custom.use_project_names = off;
+            }
+            return Ok(());
         }
-        Ok(())
-    }
-
-    /// Changes the Style of group `id`. Every Style is allowed in every group.
-    pub fn set_style(&mut self, id: &str, style: WritingStyle) -> Result<(), GroupError> {
         let built_in = built_in_group(id).ok_or(GroupError::NotFound)?;
         let change = self.groups.entry(id.to_owned()).or_default();
-        change.style = (style != built_in.style).then_some(style);
+        if let Some(name) = name {
+            change.name = (name != built_in.name).then_some(name);
+        }
+        if let Some(group_type) = update.group_type {
+            change.group_type = (group_type != built_in.group_type).then_some(group_type);
+        }
+        if let Some(style) = update.style {
+            change.style = (style != built_in.style).then_some(style);
+        }
+        if let Some(off) = project_names {
+            change.use_project_names = off;
+        }
         if *change == GroupChange::default() {
             self.groups.remove(id);
         }
         Ok(())
     }
 
+    /// Changes the Style of group `id`. Every Style is allowed in every group.
+    pub fn set_style(&mut self, id: &str, style: WritingStyle) -> Result<(), GroupError> {
+        self.update(
+            id,
+            AppGroupUpdate {
+                style: Some(style),
+                ..AppGroupUpdate::default()
+            },
+        )
+    }
+
+    /// Creates a group with no apps and returns its id.
+    pub fn create_group(
+        &mut self,
+        name: &str,
+        group_type: GroupType,
+        style: WritingStyle,
+    ) -> Result<String, GroupError> {
+        let name = self.check_name(name, None)?;
+        self.last_custom_id += 1;
+        let id = format!("group-{}", self.last_custom_id);
+        self.custom.push(CustomGroup {
+            id: id.clone(),
+            name,
+            group_type,
+            style,
+            use_project_names: None,
+        });
+        Ok(id)
+    }
+
+    /// Deletes group `id` and sends its apps to Other. A deleted built-in
+    /// group comes back with "Restore default groups". Other can't be
+    /// deleted.
+    pub fn delete_group(&mut self, id: &str) -> Result<(), GroupError> {
+        if id == OTHER_GROUP_ID {
+            return Err(GroupError::Reserved);
+        }
+        if !self.exists(id) {
+            return Err(GroupError::NotFound);
+        }
+        if built_in_group(id).is_some() {
+            self.groups.insert(
+                id.to_owned(),
+                GroupChange {
+                    deleted: true,
+                    ..GroupChange::default()
+                },
+            );
+        } else {
+            self.custom.retain(|g| g.id != id);
+        }
+        let defaults: BTreeMap<String, &str> = self
+            .apps
+            .keys()
+            .filter_map(|key| Some((key.clone(), self.default_group(built_in_app(key)?))))
+            .collect();
+        self.apps.retain(|key, placed| {
+            if placed.group != id {
+                return true;
+            }
+            // A built-in app would go back to its default group: keep it
+            // out of there.
+            placed.group = OTHER_GROUP_ID.to_owned();
+            defaults
+                .get(key)
+                .is_some_and(|default| *default != OTHER_GROUP_ID)
+        });
+        Ok(())
+    }
+
     /// Puts `app` in group `id`, out of any group it was in. Other removes
     /// it from its group. Placing an app where it starts leaves no difference.
     pub fn place_app(&mut self, app: &AppRef, id: &str) -> Result<(), GroupError> {
-        built_in_group(id).ok_or(GroupError::NotFound)?;
+        if !self.exists(id) {
+            return Err(GroupError::NotFound);
+        }
         let key = app_key(&app.id);
         if key.is_empty() {
             return Err(GroupError::NoApp);
@@ -383,7 +521,7 @@ impl AppGroupChanges {
                 self.apps.remove(&key);
             }
         }
-        let default = built_in.map_or(OTHER_GROUP_ID, |known| known.group);
+        let default = built_in.map_or(OTHER_GROUP_ID, |known| self.default_group(known));
         if id != default {
             let name = match (app.name.trim(), built_in) {
                 ("", Some(known)) => known.name.to_owned(),
@@ -402,16 +540,84 @@ impl AppGroupChanges {
         Ok(())
     }
 
-    /// "Restore default groups": drops the changes to built-in groups and
-    /// built-in apps, and keeps the apps the user placed themselves.
+    /// "Restore default groups": brings back deleted built-in groups, drops
+    /// the changes to built-in groups and built-in apps, and keeps the
+    /// user's own groups and the apps they placed themselves. A created
+    /// group named like a built-in one gets a number after its name.
     pub fn restore_defaults(&mut self) {
         self.groups.retain(|id, _| built_in_group(id).is_none());
         self.apps.retain(|key, _| built_in_app(key).is_none());
+        for i in 0..self.custom.len() {
+            let name = self.custom[i].name.clone();
+            let taken = |changes: &Self, candidate: &str| {
+                BUILT_IN_GROUPS.iter().any(|g| same_name(g.name, candidate))
+                    || changes
+                        .custom
+                        .iter()
+                        .enumerate()
+                        .any(|(j, g)| j != i && same_name(&g.name, candidate))
+            };
+            if !BUILT_IN_GROUPS.iter().any(|g| same_name(g.name, &name)) {
+                continue;
+            }
+            let renamed = (2..)
+                .map(|n| format!("{name} {n}"))
+                .find(|candidate| !taken(self, candidate));
+            if let Some(renamed) = renamed {
+                self.custom[i].name = renamed;
+            }
+        }
     }
 
     /// The user's placement of a built-in app under any of its ids.
     fn placement_of(&self, known: &BuiltInApp) -> Option<&AppPlacement> {
         known.ids.iter().find_map(|id| self.apps.get(*id))
+    }
+
+    /// Whether group `id` exists: Other, a built-in group the user didn't
+    /// delete, or one they created.
+    fn exists(&self, id: &str) -> bool {
+        match built_in_group(id) {
+            Some(_) if id == OTHER_GROUP_ID => true,
+            Some(_) => !self.groups.get(id).is_some_and(|change| change.deleted),
+            None => self.custom.iter().any(|g| g.id == id),
+        }
+    }
+
+    /// Where a built-in app goes when the user hasn't placed it: its group
+    /// from the table, or Other when the user deleted that group.
+    fn default_group(&self, known: &BuiltInApp) -> &'static str {
+        if self.exists(known.group) {
+            known.group
+        } else {
+            OTHER_GROUP_ID
+        }
+    }
+
+    /// The group a built-in app is in: the user's placement, then its
+    /// default group.
+    fn group_of_built_in(&self, known: &BuiltInApp) -> &str {
+        self.placement_of(known)
+            .map_or_else(|| self.default_group(known), |placed| placed.group.as_str())
+    }
+
+    /// `name` trimmed, when it is a valid name for group `except` (or a new
+    /// group): not empty, not too long, and no other group has it.
+    fn check_name(&self, name: &str, except: Option<&str>) -> Result<String, GroupError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(GroupError::EmptyName);
+        }
+        if name.chars().count() > MAX_GROUP_NAME_CHARS {
+            return Err(GroupError::NameTooLong);
+        }
+        let taken = app_groups(self)
+            .iter()
+            .any(|g| Some(g.id.as_str()) != except && same_name(&g.name, name));
+        if taken {
+            return Err(GroupError::NameTaken);
+        }
+        Ok(name.to_owned())
     }
 
     /// Writes the styles from before App groups into the matching groups,
@@ -458,58 +664,96 @@ pub fn is_terminal(id: Option<&str>) -> bool {
         .is_some_and(|app| app.terminal)
 }
 
-fn resolve(group: &BuiltInGroup, changes: &AppGroupChanges) -> AppGroup {
-    let change = changes.groups.get(group.id).copied().unwrap_or_default();
-    let apps = if group.id == OTHER_GROUP_ID {
-        Vec::new()
-    } else {
-        let built_in = BUILT_IN_APPS.iter().filter(|app| {
-            changes
-                .placement_of(app)
-                .map_or(app.group, |placed| placed.group.as_str())
-                == group.id
-        });
-        let mut placed: Vec<AppRef> = changes
-            .apps
-            .iter()
-            .filter(|(key, placed)| placed.group == group.id && built_in_app(key).is_none())
-            .map(|(key, placed)| AppRef {
-                id: key.clone(),
-                name: placed.name.clone(),
-            })
-            .collect();
-        placed.sort_by_cached_key(|app| app.name.to_lowercase());
-        built_in
-            .map(|app| AppRef {
-                id: app.ids[0].to_owned(),
-                name: app.name.to_owned(),
-            })
-            .chain(placed)
-            .collect()
-    };
-    AppGroup {
-        id: group.id.to_owned(),
-        name: group.name.to_owned(),
-        group_type: group.group_type,
-        style: change.style.unwrap_or(group.style),
-        apps,
-        built_in: true,
-        use_project_names: change.use_project_names.unwrap_or(true),
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// Group `id` with the user's changes, or `None` when there is no such
+/// group.
+fn resolve(id: &str, changes: &AppGroupChanges) -> Option<AppGroup> {
+    if !changes.exists(id) {
+        return None;
+    }
+    match built_in_group(id) {
+        Some(built_in) => Some(resolve_built_in(built_in, changes)),
+        None => {
+            let custom = changes.custom.iter().find(|g| g.id == id)?;
+            Some(with_apps(
+                AppGroup {
+                    id: id.to_owned(),
+                    name: custom.name.clone(),
+                    group_type: custom.group_type,
+                    style: custom.style,
+                    apps: Vec::new(),
+                    built_in: false,
+                    use_project_names: custom.use_project_names.unwrap_or(true),
+                },
+                changes,
+            ))
+        }
     }
 }
 
-/// Every group in display order; Other comes last.
-pub fn app_groups(changes: &AppGroupChanges) -> Vec<AppGroup> {
-    BUILT_IN_GROUPS
+fn resolve_built_in(built_in: &BuiltInGroup, changes: &AppGroupChanges) -> AppGroup {
+    let change = changes.groups.get(built_in.id).cloned().unwrap_or_default();
+    let group = AppGroup {
+        id: built_in.id.to_owned(),
+        name: change.name.unwrap_or_else(|| built_in.name.to_owned()),
+        group_type: change.group_type.unwrap_or(built_in.group_type),
+        style: change.style.unwrap_or(built_in.style),
+        apps: Vec::new(),
+        built_in: true,
+        use_project_names: change.use_project_names.unwrap_or(true),
+    };
+    with_apps(group, changes)
+}
+
+/// `group` with the apps in it. Other lists none.
+fn with_apps(mut group: AppGroup, changes: &AppGroupChanges) -> AppGroup {
+    if group.id == OTHER_GROUP_ID {
+        return group;
+    }
+    let id = group.id.as_str();
+    let built_in = BUILT_IN_APPS
         .iter()
-        .map(|group| resolve(group, changes))
+        .filter(|app| changes.group_of_built_in(app) == id)
+        .map(|app| AppRef {
+            id: app.ids[0].to_owned(),
+            name: app.name.to_owned(),
+        });
+    let mut placed: Vec<AppRef> = changes
+        .apps
+        .iter()
+        .filter(|(key, placed)| placed.group == id && built_in_app(key).is_none())
+        .map(|(key, placed)| AppRef {
+            id: key.clone(),
+            name: placed.name.clone(),
+        })
+        .collect();
+    placed.sort_by_cached_key(|app| app.name.to_lowercase());
+    group.apps = built_in.chain(placed).collect();
+    group
+}
+
+/// Every group in display order: the built-in groups, the user's own
+/// groups, then Other.
+pub fn app_groups(changes: &AppGroupChanges) -> Vec<AppGroup> {
+    let built_in = BUILT_IN_GROUPS
+        .iter()
+        .map(|g| g.id)
+        .filter(|id| *id != OTHER_GROUP_ID);
+    let custom = changes.custom.iter().map(|g| g.id.as_str());
+    built_in
+        .chain(custom)
+        .chain([OTHER_GROUP_ID])
+        .filter_map(|id| resolve(id, changes))
         .collect()
 }
 
 /// Group `id`, or Other when there is no such group.
 pub fn group_by_id(id: &str, changes: &AppGroupChanges) -> AppGroup {
-    let group = built_in_group(id).unwrap_or(&BUILT_IN_GROUPS[BUILT_IN_GROUPS.len() - 1]);
-    resolve(group, changes)
+    resolve(id, changes)
+        .unwrap_or_else(|| resolve_built_in(&BUILT_IN_GROUPS[BUILT_IN_GROUPS.len() - 1], changes))
 }
 
 /// The id an app's App instructions are kept under, the one its group lists
@@ -542,11 +786,7 @@ pub fn group_for_app(id: Option<&str>, name: &str, changes: &AppGroupChanges) ->
             return None;
         }
         match built_in_app(&key) {
-            Some(known) => Some(
-                changes
-                    .placement_of(known)
-                    .map_or(known.group, |placed| placed.group.as_str()),
-            ),
+            Some(known) => Some(changes.group_of_built_in(known)),
             None => changes.apps.get(&key).map(|placed| placed.group.as_str()),
         }
     };
@@ -995,5 +1235,314 @@ mod tests {
             .find(|app| app.name == "Visual Studio Code")
             .map(|app| app.id);
         assert_eq!(listed.as_deref(), Some("com.microsoft.vscode"));
+    }
+}
+
+#[cfg(test)]
+mod custom_group_tests {
+    use super::*;
+
+    fn app_ref(id: &str, name: &str) -> AppRef {
+        AppRef {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+
+    fn ids(changes: &AppGroupChanges) -> Vec<String> {
+        app_groups(changes).into_iter().map(|g| g.id).collect()
+    }
+
+    fn group_of(id: &str, name: &str, changes: &AppGroupChanges) -> String {
+        group_for_app(Some(id), name, changes).id
+    }
+
+    #[test]
+    fn a_created_group_comes_before_other_and_takes_apps() {
+        let mut changes = AppGroupChanges::default();
+        let id = changes
+            .create_group("  Notes apps ", GroupType::Writing, WritingStyle::Casual)
+            .unwrap();
+        let groups = app_groups(&changes);
+        assert_eq!(groups.len(), 6);
+        let created = &groups[4];
+        assert_eq!(created.id, id);
+        assert_eq!(created.name, "Notes apps");
+        assert_eq!(created.group_type, GroupType::Writing);
+        assert_eq!(created.style, WritingStyle::Casual);
+        assert!(!created.built_in);
+        assert!(created.apps.is_empty());
+        assert_eq!(groups[5].id, OTHER_GROUP_ID);
+
+        changes
+            .place_app(&app_ref("com.apple.notes", "Notes"), &id)
+            .unwrap();
+        changes.place_app(&app_ref("slack", "Slack"), &id).unwrap();
+        assert_eq!(group_of("com.apple.notes", "Notes", &changes), id);
+        assert_eq!(group_of("com.tinyspeck.slackmacgap", "Slack", &changes), id);
+        let names: Vec<_> = group_by_id(&id, &changes)
+            .apps
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        assert_eq!(names, ["Slack", "Notes"]);
+
+        let json = serde_json::to_string(&changes).unwrap();
+        assert_eq!(
+            serde_json::from_str::<AppGroupChanges>(&json).unwrap(),
+            changes
+        );
+    }
+
+    #[test]
+    fn created_groups_get_new_ids() {
+        let mut changes = AppGroupChanges::default();
+        let a = changes
+            .create_group("A", GroupType::Writing, WritingStyle::Formal)
+            .unwrap();
+        let b = changes
+            .create_group("B", GroupType::Developer, WritingStyle::Formal)
+            .unwrap();
+        assert_ne!(a, b);
+        changes.delete_group(&b).unwrap();
+        let c = changes
+            .create_group("C", GroupType::Email, WritingStyle::Formal)
+            .unwrap();
+        assert_ne!(c, b, "a deleted group's id is not given out again");
+        assert_eq!(ids(&changes)[4..], [a, c, OTHER_GROUP_ID.to_owned()]);
+    }
+
+    fn rename(name: &str) -> AppGroupUpdate {
+        AppGroupUpdate {
+            name: Some(name.into()),
+            ..AppGroupUpdate::default()
+        }
+    }
+
+    #[test]
+    fn group_names_are_checked() {
+        let mut changes = AppGroupChanges::default();
+        let custom = changes
+            .create_group("Notes apps", GroupType::Writing, WritingStyle::Formal)
+            .unwrap();
+        let long = "x".repeat(MAX_GROUP_NAME_CHARS + 1);
+        let fits = "é".repeat(MAX_GROUP_NAME_CHARS);
+        let cases: &[(&str, &str, Result<(), GroupError>)] = &[
+            (EMAIL_ID, "", Err(GroupError::EmptyName)),
+            (EMAIL_ID, "   ", Err(GroupError::EmptyName)),
+            (EMAIL_ID, &long, Err(GroupError::NameTooLong)),
+            (EMAIL_ID, &fits, Ok(())),
+            (EMAIL_ID, "work messages", Err(GroupError::NameTaken)),
+            (EMAIL_ID, " NOTES APPS ", Err(GroupError::NameTaken)),
+            (EMAIL_ID, "other", Err(GroupError::NameTaken)),
+            (EMAIL_ID, "Email", Ok(())),
+            (&custom, "notes Apps", Ok(())),
+            (&custom, "Email", Err(GroupError::NameTaken)),
+            (OTHER_GROUP_ID, "Everything else", Err(GroupError::Reserved)),
+            ("nope", "Nope", Err(GroupError::NotFound)),
+        ];
+        for (id, name, expected) in cases {
+            let mut attempt = changes.clone();
+            let result = attempt.update(id, rename(name));
+            assert_eq!(&result, expected, "{id} -> {name:?}");
+            if result.is_err() {
+                assert_eq!(attempt, changes, "a refused change changes nothing");
+            }
+        }
+        for (name, expected) in [
+            ("", GroupError::EmptyName),
+            (&long, GroupError::NameTooLong),
+            ("Developer Tools", GroupError::NameTaken),
+        ] {
+            assert_eq!(
+                changes.create_group(name, GroupType::Writing, WritingStyle::Formal),
+                Err(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn renaming_and_retyping_are_stored_as_differences() {
+        let mut changes = AppGroupChanges::default();
+        changes.update(EMAIL_ID, rename(" Mail ")).unwrap();
+        let retype = AppGroupUpdate {
+            group_type: Some(GroupType::Messages),
+            ..AppGroupUpdate::default()
+        };
+        changes.update(OTHER_GROUP_ID, retype.clone()).unwrap();
+        assert_eq!(group_by_id(EMAIL_ID, &changes).name, "Mail");
+        let other = group_by_id(OTHER_GROUP_ID, &changes);
+        assert_eq!(
+            (other.name.as_str(), other.group_type),
+            ("Other", GroupType::Messages)
+        );
+        assert_eq!(
+            serde_json::to_string(&changes).unwrap(),
+            r#"{"groups":{"email":{"name":"Mail"},"other":{"groupType":"messages"}},"apps":{}}"#
+        );
+        // Back to the defaults leaves no difference.
+        changes.update(EMAIL_ID, rename("Email")).unwrap();
+        let writing = AppGroupUpdate {
+            group_type: Some(GroupType::Writing),
+            ..AppGroupUpdate::default()
+        };
+        changes.update(OTHER_GROUP_ID, writing).unwrap();
+        assert_eq!(changes, AppGroupChanges::default());
+    }
+
+    #[test]
+    fn other_cant_be_renamed_or_deleted() {
+        let mut changes = AppGroupChanges::default();
+        assert_eq!(
+            changes.delete_group(OTHER_GROUP_ID),
+            Err(GroupError::Reserved)
+        );
+        assert_eq!(
+            changes.update(OTHER_GROUP_ID, rename("Rest")),
+            Err(GroupError::Reserved)
+        );
+        // A hand-edited settings file can't delete it either.
+        let edited: AppGroupChanges =
+            serde_json::from_str(r#"{"groups":{"other":{"deleted":true}}}"#).unwrap();
+        assert_eq!(
+            ids(&edited).last().map(String::as_str),
+            Some(OTHER_GROUP_ID)
+        );
+    }
+
+    #[test]
+    fn deleting_a_group_sends_its_apps_to_other() {
+        let notes = app_ref("com.apple.notes", "Notes");
+        let slack = app_ref("com.tinyspeck.slackmacgap", "Slack");
+        let mail = app_ref("com.apple.mail", "Mail");
+        // (group to delete, app, where it was placed (None = its default), group after)
+        let cases: &[(&str, &AppRef, Option<&str>, &str)] = &[
+            // A built-in group's default apps stop resolving to it.
+            (EMAIL_ID, &mail, None, OTHER_GROUP_ID),
+            // An app the user moved into the deleted group goes to Other,
+            // not back to its default group.
+            (EMAIL_ID, &slack, Some(EMAIL_ID), OTHER_GROUP_ID),
+            (EMAIL_ID, &notes, Some(EMAIL_ID), OTHER_GROUP_ID),
+            // Apps elsewhere stay where they are.
+            (EMAIL_ID, &slack, None, WORK_MESSAGES_ID),
+            (EMAIL_ID, &mail, Some(WORK_MESSAGES_ID), WORK_MESSAGES_ID),
+            (
+                EMAIL_ID,
+                &notes,
+                Some(DEVELOPER_TOOLS_ID),
+                DEVELOPER_TOOLS_ID,
+            ),
+            ("custom", &slack, Some("custom"), OTHER_GROUP_ID),
+            ("custom", &notes, Some("custom"), OTHER_GROUP_ID),
+            ("custom", &mail, None, EMAIL_ID),
+        ];
+        for (deleted, app, placed, expected) in cases {
+            let mut changes = AppGroupChanges::default();
+            let custom = changes
+                .create_group("Mine", GroupType::Writing, WritingStyle::Formal)
+                .unwrap();
+            let real = |id: &str| {
+                if id == "custom" {
+                    custom.clone()
+                } else {
+                    id.to_owned()
+                }
+            };
+            if let Some(placed) = placed {
+                changes.place_app(app, &real(placed)).unwrap();
+            }
+            changes.delete_group(&real(deleted)).unwrap();
+            let after = group_of(&app.id, &app.name, &changes);
+            assert_eq!(
+                after,
+                real(expected),
+                "delete {deleted}, {} in {placed:?}",
+                app.name
+            );
+            assert!(!ids(&changes).contains(&real(deleted)));
+            assert_eq!(
+                changes.delete_group(&real(deleted)),
+                Err(GroupError::NotFound)
+            );
+            assert_eq!(
+                changes.place_app(app, &real(deleted)),
+                Err(GroupError::NotFound)
+            );
+        }
+    }
+
+    #[test]
+    fn restore_brings_back_deleted_groups_and_keeps_the_users_own() {
+        let mut changes = AppGroupChanges::default();
+        changes.update(WORK_MESSAGES_ID, rename("Team")).unwrap();
+        changes.delete_group(EMAIL_ID).unwrap();
+        let mine = changes
+            .create_group("Email", GroupType::Email, WritingStyle::Casual)
+            .unwrap();
+        changes
+            .place_app(&app_ref("com.apple.notes", "Notes"), &mine)
+            .unwrap();
+        changes
+            .place_app(&app_ref("com.apple.mail", "Mail"), &mine)
+            .unwrap();
+
+        changes.restore_defaults();
+
+        let groups = app_groups(&changes);
+        let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Personal messages",
+                "Work messages",
+                "Email",
+                "Developer tools",
+                "Email 2",
+                "Other"
+            ]
+        );
+        assert_eq!(group_of("com.apple.mail", "Mail", &changes), EMAIL_ID);
+        assert_eq!(group_of("com.apple.notes", "Notes", &changes), mine);
+        assert_eq!(groups[4].style, WritingStyle::Casual);
+    }
+
+    /// An update that adds an app to a built-in group's table: settings
+    /// saved before it never mention the app.
+    #[test]
+    fn an_app_new_in_an_update_arrives_in_its_default_group() {
+        let saved = r#"{
+            "groups": {
+                "work-messages": {"name": "Team", "style": "casual"},
+                "email": {"deleted": true}
+            },
+            "apps": {
+                "com.microsoft.teams2": {"name": "Microsoft Teams", "group": "personal-messages"},
+                "com.apple.notes": {"name": "Notes", "group": "work-messages"}
+            },
+            "custom": [{"id": "group-1", "name": "Mine", "groupType": "writing", "style": "formal"}],
+            "lastCustomId": 1
+        }"#;
+        let changes: AppGroupChanges = serde_json::from_str(saved).unwrap();
+        // Slack and Thunderbird stand for apps the saved settings have never seen.
+        assert_eq!(group_of("slack", "Slack", &changes), WORK_MESSAGES_ID);
+        assert!(names_in(WORK_MESSAGES_ID, &changes).contains(&"Slack".to_owned()));
+        // Unless the user deleted that group...
+        assert_eq!(
+            group_of("thunderbird", "Thunderbird", &changes),
+            OTHER_GROUP_ID
+        );
+        // ...or placed the app themselves.
+        assert_eq!(
+            group_of("com.microsoft.teams2", "Microsoft Teams", &changes),
+            PERSONAL_MESSAGES_ID
+        );
+    }
+
+    fn names_in(id: &str, changes: &AppGroupChanges) -> Vec<String> {
+        group_by_id(id, changes)
+            .apps
+            .into_iter()
+            .map(|a| a.name)
+            .collect()
     }
 }
