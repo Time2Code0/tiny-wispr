@@ -1,10 +1,16 @@
 import type { InstructionsScope } from "@/lib/ipc";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Alert02Icon } from "@hugeicons/core-free-icons";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Textarea } from "@/components/ui/textarea";
 import { getInstructions, setInstructions } from "@/lib/ipc";
@@ -143,8 +149,6 @@ export function InstructionsEditor({
    * for it. */
   savedInline?: boolean;
 }) {
-  const inputId = useId();
-  const counterId = useId();
   const { change, error, flush, saved, text, truncated } = instructions;
   const count = charCount(text ?? "");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -169,14 +173,10 @@ export function InstructionsEditor({
           </AlertDescription>
         </Alert>
       ) : null}
-      <div className="flex flex-col gap-1.5">
-        <label className="sr-only" htmlFor={inputId}>
-          {label}
-        </label>
+      <Field className="items-stretch gap-1.5" invalid={error !== null}>
+        <FieldLabel className="sr-only">{label}</FieldLabel>
         <Textarea
-          aria-describedby={counterId}
           disabled={!loaded}
-          id={inputId}
           onBlur={flush}
           onChange={change}
           placeholder={placeholder}
@@ -188,19 +188,17 @@ export function InstructionsEditor({
           <p className="text-pretty text-foreground-muted text-xs">
             {footnote ?? ""}
           </p>
-          <p className="flex shrink-0 gap-2 text-foreground-muted text-xs tabular-nums">
+          <div className="flex shrink-0 gap-2 text-foreground-muted text-xs tabular-nums">
             {savedInline ? (
               <span aria-live="polite">{saved ? "Saved" : ""}</span>
             ) : null}
-            <span id={counterId}>
+            <FieldDescription className="tabular-nums">
               {count.toLocaleString("en")} / {LIMIT}
-            </span>
-          </p>
+            </FieldDescription>
+          </div>
         </div>
-        {error ? (
-          <p className="text-destructive-foreground text-sm">{error}</p>
-        ) : null}
-      </div>
+        <FieldError match>{error}</FieldError>
+      </Field>
     </div>
   );
 }

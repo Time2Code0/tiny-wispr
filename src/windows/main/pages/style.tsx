@@ -8,7 +8,7 @@ import type {
   WritingStyle,
 } from "@/lib/ipc";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { CleanupLevelCards } from "@/components/cleanup-level-cards";
 import {
@@ -23,6 +23,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field";
 import {
   Select,
   SelectItem,
@@ -109,7 +115,6 @@ function GroupCard({
   onRename: RenameGroup;
   onType: ChangeGroupType;
 }) {
-  const projectNamesId = useId();
   const changeProjectNames = useCallback(
     (on: boolean) => onProjectNames(group.id, on),
     [group.id, onProjectNames]
@@ -166,29 +171,19 @@ function GroupCard({
         {styleSample(group.style, group.groupType)}
       </p>
       {group.groupType === "developer" ? (
-        <div className="flex items-start justify-between gap-3">
+        <Field className="flex-row justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <label
-              className="font-medium text-foreground text-sm"
-              htmlFor={projectNamesId}
-            >
-              Use project file names
-            </label>
-            <p
-              className="text-pretty text-foreground-muted text-xs"
-              id={`${projectNamesId}-description`}
-            >
+            <FieldLabel>Use project file names</FieldLabel>
+            <FieldDescription className="text-pretty">
               Spells spoken file names like the files in the folder you're
               working in. Only file names are read.
-            </p>
+            </FieldDescription>
           </div>
           <Switch
-            aria-describedby={`${projectNamesId}-description`}
             checked={group.useProjectNames}
-            id={projectNamesId}
             onCheckedChange={changeProjectNames}
           />
-        </div>
+        </Field>
       ) : null}
       <WriteIn group={group} />
       {group.id === OTHER_GROUP_ID ? (
@@ -262,7 +257,6 @@ function RestoreGroups({ onRestore }: { onRestore: () => Promise<void> }) {
 }
 
 function TryIt({ groups }: { groups: AppGroup[] }) {
-  const inputId = useId();
   const [text, setText] = useState("");
   const [groupId, setGroupId] = useState(groups[0]?.id ?? "other");
   const [result, setResult] = useState<StyleExample | null>(null);
@@ -311,16 +305,18 @@ function TryIt({ groups }: { groups: AppGroup[] }) {
       title="Try it"
     >
       <form className="flex flex-col gap-3" onSubmit={run}>
-        <label className="sr-only" htmlFor={inputId}>
-          What you'd say
-        </label>
-        <Textarea
-          id={inputId}
-          onChange={changeText}
-          placeholder="um so can we move the call to friday i think that works better"
-          rows={3}
-          value={text}
-        />
+        <Field className="items-stretch" invalid={error !== null}>
+          <FieldLabel className="sr-only">What you'd say</FieldLabel>
+          <Textarea
+            onChange={changeText}
+            placeholder="um so can we move the call to friday i think that works better"
+            rows={3}
+            value={text}
+          />
+          <div aria-live="polite">
+            <FieldError match>{error}</FieldError>
+          </div>
+        </Field>
         <div className="flex items-center justify-between gap-3">
           <Select
             items={groupItems}
@@ -359,9 +355,6 @@ function TryIt({ groups }: { groups: AppGroup[] }) {
             </p>
           </div>
         )}
-        {error ? (
-          <p className="text-destructive-foreground text-sm">{error}</p>
-        ) : null}
       </div>
     </Section>
   );
