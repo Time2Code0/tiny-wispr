@@ -168,12 +168,26 @@ fn style_rule(style: WritingStyle, group_type: GroupType) -> String {
     format!("- {rule}{extra}")
 }
 
+/// An example answer written the way the rules finish this group's text.
+fn example_answer(answer: &str, req: &PolishRequest) -> String {
+    let styled = style::apply_style(answer, req.style, req.group_type);
+    if req.group_type == GroupType::Developer {
+        super::developer::finish_developer(&styled, &[])
+    } else {
+        styled
+    }
+}
+
 fn group_type_rule(group_type: GroupType) -> &'static str {
     match group_type {
         GroupType::Messages => "- The text is a chat message.",
         GroupType::Email => "- The text is an email.",
         GroupType::Writing => "- The text is for a document.",
-        GroupType::Developer => "- The text goes into a code editor or terminal.",
+        GroupType::Developer => {
+            "- The text goes into a terminal, code editor or AI tool, as a command or a prompt. \
+Start in lowercase (names keep their capitals), don't end with a period, use straight quotes, \
+and keep commands, file names and code exactly as written."
+        }
     }
 }
 
@@ -233,7 +247,7 @@ pub fn build_prompt(req: &PolishRequest) -> ChatPrompt {
             };
             Exchange {
                 user: wrap(e.input),
-                assistant: style::apply_style(answer, req.style, req.group_type),
+                assistant: example_answer(answer, req),
             }
         })
         .collect();
@@ -737,8 +751,18 @@ mod tests {
         );
 
         let developer = prompt(WritingStyle::Formal, GroupType::Developer);
-        assert!(developer.system.contains("code editor or terminal"));
+        assert!(
+            developer
+                .system
+                .contains("terminal, code editor or AI tool")
+        );
+        assert!(developer.system.contains("lowercase"));
+        assert!(developer.system.contains("straight quotes"));
         assert!(!developer.system.contains("greeting"));
+        assert_eq!(
+            first_answer(&developer),
+            "we should meet at 3 at the cafe, the one on Main Street"
+        );
     }
 
     #[test]
