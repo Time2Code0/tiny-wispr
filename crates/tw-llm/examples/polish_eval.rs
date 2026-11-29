@@ -63,6 +63,10 @@ struct Case {
     around_cursor: Option<(&'static str, &'static str)>,
     /// Your instructions.
     instructions: &'static str,
+    /// The App group's instructions, after yours.
+    group_instructions: &'static str,
+    /// The app's own instructions, last.
+    app_instructions: &'static str,
     /// The group's "Write in" language code.
     write_in: Option<&'static str>,
 }
@@ -373,6 +377,26 @@ fn cases() -> Vec<Case> {
             must: &["Tuesday", "office"],
             must_not: &["Monday", "wait"],
             instructions: "When I say \"wait, no\", keep only what I say after it.",
+            ..Case::default()
+        },
+        Case {
+            name: "instructions: group over yours",
+            input: "hi tom can you send me the quarterly report by friday thanks",
+            must: &["report", "Friday", "Cheers"],
+            must_not: &["Best regards"],
+            group_type: Some(GroupType::Email),
+            instructions: "End every message with \"Best regards\" on its own line.",
+            group_instructions: "End every email with \"Cheers\" on its own line.",
+            ..Case::default()
+        },
+        Case {
+            name: "instructions: app over group and yours",
+            input: "I really like the color of the new logo, it's my favorite part of the whole design.",
+            must: &["colour", "favourite", "logo"],
+            must_not: &["color", "favorite"],
+            instructions: "Use American spelling.",
+            group_instructions: "Use American spelling.",
+            app_instructions: "Use British spelling.",
             ..Case::default()
         },
         Case {
@@ -689,7 +713,8 @@ fn run_case(polisher: &LlmPolisher, case: &Case, level: CleanupLevel) -> Outcome
             .map(|(before, after)| CursorContext::new(before, "", after)),
         instructions: InstructionLayers {
             user: case.instructions.into(),
-            ..InstructionLayers::default()
+            group: case.group_instructions.into(),
+            app: case.app_instructions.into(),
         },
         write_in: case.write_in.map(str::to_owned),
         reasoning_model: false,
