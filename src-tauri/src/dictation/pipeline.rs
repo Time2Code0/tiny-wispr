@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tw_core::Settings;
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
 use tw_core::groups;
+use tw_core::instructions::InstructionLayers;
 use tw_core::settings::Languages;
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::polish::PolishRequest;
@@ -75,6 +76,7 @@ pub fn process(
         &ctx,
         &raw,
         vocabulary,
+        deps.data.instructions.layers(),
         polish_started,
     );
     if cancel.load(Ordering::Relaxed) {
@@ -106,6 +108,7 @@ pub fn format(
     ctx: &PipelineContext,
     raw: &str,
     vocabulary: Vec<String>,
+    instructions: InstructionLayers,
     polish_started: &dyn Fn(),
 ) -> (String, u32) {
     let prepared = pipeline::prepare(raw, ctx);
@@ -116,6 +119,7 @@ pub fn format(
         group_type: ctx.group_type,
         vocabulary,
         placeholders: Vec::new(),
+        instructions,
         reasoning_model: false,
     };
     let requests = prepared.requests(&base);

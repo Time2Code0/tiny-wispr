@@ -10,6 +10,7 @@ mod error;
 pub mod events;
 mod files;
 mod icons;
+mod instructions;
 mod listener;
 mod models;
 mod network_log;

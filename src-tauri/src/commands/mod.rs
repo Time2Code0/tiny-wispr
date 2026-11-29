@@ -55,6 +55,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         text::list_dictionary,
         text::upsert_dictionary_entry,
         text::delete_dictionary_entry,
+        text::get_instructions,
+        text::set_instructions,
         text::list_snippets,
         text::upsert_snippet,
         text::delete_snippet,

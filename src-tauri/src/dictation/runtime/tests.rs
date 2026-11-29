@@ -316,10 +316,12 @@ impl Harness {
     }
 
     /// One dictation of the transcript, returning what was pasted.
+    /// The text this dictation inserted.
     fn dictate(&mut self) -> String {
+        let before = self.inserted().len();
         self.hold_and_release();
-        self.pump_until("insertion", |h| !h.inserted().is_empty());
-        self.inserted().join("")
+        self.pump_until("insertion", |h| h.inserted().len() > before);
+        self.inserted()[before..].join("")
     }
 
     /// Feeds messages until the audio thread reports the microphone open.
@@ -475,6 +477,37 @@ fn with_a_model_the_answer_is_pasted_and_no_style_rule_runs_after_it() {
     assert_eq!(requests[0].text, "So we ship it on Friday.");
     assert_eq!(requests[0].style, tw_core::WritingStyle::VeryCasual);
     assert_eq!(requests[0].group_type, GroupType::Writing);
+}
+
+#[test]
+fn your_instructions_reach_the_model_and_edits_apply_to_the_next_dictation() {
+    let model = FakePolisher::new(|_| Some("We ship it on Friday.".into()));
+    let mut h = very_casual(" So we ship it on Friday.", model.clone());
+    let file = h.data.paths.instructions_dir.join("user.md");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "British spelling.").unwrap();
+    h.dictate();
+    fs::write(&file, "Never use em dashes.").unwrap();
+    h.dictate();
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].instructions.user, "British spelling.");
+    assert_eq!(requests[1].instructions.user, "Never use em dashes.");
+}
+
+#[test]
+fn at_cleanup_level_none_no_instructions_reach_a_model() {
+    let model = FakePolisher::new(|_| Some("Wrong.".into()));
+    let mut h = very_casual(" So we ship it on Friday.", model.clone());
+    let file = h.data.paths.instructions_dir.join("user.md");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "Reply in capitals.").unwrap();
+    h.data
+        .settings
+        .update(|s| s.cleanup_level = tw_core::CleanupLevel::None)
+        .unwrap();
+    assert_eq!(h.dictate(), "So we ship it on Friday.");
+    assert!(model.requests().is_empty());
 }
 
 #[test]
