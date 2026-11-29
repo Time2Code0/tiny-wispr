@@ -75,10 +75,10 @@ On the Style page, each group has a card with its group type, its style, a sampl
 - **Rename a group or change its group type:** open the **…** menu on its card. Names can't be empty, can be up to 40 characters long and must differ from every other group's name, ignoring case.
 - **Delete a group:** choose **Delete group** in the **…** menu. Its apps go to Other and its group instructions are deleted. A deleted built-in group no longer catches its default apps.
 - **Other** can't be renamed or deleted, because it catches every app that isn't in another group. Its group type and style can change.
-- **Restore default groups** brings deleted built-in groups back with their default names and settings, and apps you moved between built-in groups go back where they started. Your own groups stay, with every app you put in them, including apps Tiny Wispr knows. Instructions you still have stay as they are; a deleted group's instructions don't come back. If one of your groups has the name of a built-in group that comes back, " 2" is added to its name.
+- **Restore built-in groups** brings deleted built-in groups back with their default names and settings, and apps you moved between built-in groups go back where they started. Your own groups stay, with every app you put in them, including apps Tiny Wispr knows. Instructions you still have stay as they are; a deleted group's instructions don't come back. If one of your groups has the name of a built-in group that comes back, " 2" is added to its name.
 - **Instructions:** each card ends with the group's [instructions](#group-and-app-instructions), and an app's menu has **Add instructions** or **Edit instructions** for that app alone. An app with its own instructions has a note icon next to its name.
 
-Your changes are kept as changes, so when an update teaches Tiny Wispr a new app, it arrives in its default group unless you placed it yourself or deleted that group.
+Your changes are kept as changes, so when an update teaches Tiny Wispr a new app, it arrives in the built-in group it belongs to unless you placed it yourself or deleted that group.
 
 Icons come from the app itself: on macOS from the app bundle, on Windows from the app's `.exe`, on Linux from the app's `.desktop` entry. An app whose icon can't be found shows a plain tile.
 
@@ -94,7 +94,7 @@ Each card has a **Write in** setting: **The language I speak** (the default) or 
 - Small models translate well between common languages and less well into rarer ones. They sometimes keep both halves of a correction ("Thursday, actually Friday") when they translate.
 - [Command Mode](#in-command-mode) uses it for new text it writes with nothing selected. Changing selected text keeps the language of that text unless you ask for another.
 - Transcribing a file keeps the language of the recording.
-- **Restore default groups** sets the built-in groups back to the language you speak.
+- **Restore built-in groups** sets the built-in groups back to the language you speak.
 
 Without a language model, or when it fails, fixed rules apply the style:
 

@@ -261,7 +261,7 @@ function deleteDescription(group: AppGroup) {
     apps = `Its ${count} apps go to Other.`;
   }
   const back = group.builtIn
-    ? " Restore default groups brings the group back."
+    ? " Restore built-in groups brings the group back."
     : "";
   return `${apps} Its instructions are deleted.${back}`;
 }

@@ -232,11 +232,11 @@ function RestoreGroups({ onRestore }: { onRestore: () => Promise<void> }) {
       <AlertDialogTrigger
         render={<Button size="sm" type="button" variant="ghost" />}
       >
-        Restore default groups
+        Restore built-in groups
       </AlertDialogTrigger>
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>Restore default groups?</AlertDialogTitle>
+          <AlertDialogTitle>Restore built-in groups?</AlertDialogTitle>
           <AlertDialogDescription>
             Built-in groups come back with their original names and settings,
             and apps you moved between them go back where they started. Your own

@@ -529,7 +529,7 @@ impl AppGroupChanges {
     }
 
     /// Deletes group `id` and sends its apps to Other. A deleted built-in
-    /// group comes back with "Restore default groups". Other can't be
+    /// group comes back with "Restore built-in groups". Other can't be
     /// deleted.
     pub fn delete_group(&mut self, id: &str) -> Result<(), GroupError> {
         if id == OTHER_GROUP_ID {
@@ -605,7 +605,7 @@ impl AppGroupChanges {
         Ok(())
     }
 
-    /// "Restore default groups": brings back deleted built-in groups, drops
+    /// "Restore built-in groups": brings back deleted built-in groups, drops
     /// the changes to built-in groups and moves of built-in apps between
     /// built-in groups, and keeps the user's own groups and every app they
     /// placed in one of them. A created group named like a built-in one

@@ -38,7 +38,7 @@ describe("mock write in", () => {
     );
   });
 
-  it("goes back to the spoken language when default groups are restored", () => {
+  it("goes back to the spoken language when built-in groups are restored", () => {
     const changes = updateGroup(NONE, OTHER_GROUP_ID, { writeIn: "de" });
     expect(
       groupById(OTHER_GROUP_ID, restoreDefaults(changes)).writeIn
