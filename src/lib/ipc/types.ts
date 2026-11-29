@@ -88,10 +88,14 @@ export interface AppGroup {
   id: string;
   name: string;
   style: WritingStyle;
+  /** Developer groups only: spell spoken file names from the Project. */
+  useProjectNames: boolean;
 }
 
 export interface GroupChange {
   style?: WritingStyle;
+  /** Only `false` is stored; on is the default. */
+  useProjectNames?: boolean;
 }
 
 /** Where the user put one app themselves. */
@@ -111,6 +115,7 @@ export interface AppGroupChanges {
 /** Argument of `update_app_group`; absent fields are left alone. */
 export interface AppGroupUpdate {
   style?: WritingStyle;
+  useProjectNames?: boolean;
 }
 
 export interface AppInfo {

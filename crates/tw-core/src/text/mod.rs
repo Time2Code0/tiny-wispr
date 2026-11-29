@@ -5,8 +5,10 @@ pub mod command;
 mod developer;
 mod dictionary;
 mod fillers;
+mod names;
 pub mod pipeline;
 pub mod polish;
+mod project;
 mod snippets;
 mod spoken;
 mod style;
@@ -15,6 +17,7 @@ mod words;
 use serde::{Deserialize, Serialize};
 
 pub use dictionary::{WHISPER_PROMPT_BYTES, validate_dictionary_entry, vocabulary_prompt};
+pub use project::project_vocabulary;
 pub use snippets::{CheckedSnippet, validate_snippet};
 pub use words::count_words;
 

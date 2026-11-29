@@ -50,6 +50,11 @@ pub trait Desktop: Send + Sync {
     fn play(&self, sound: Sound);
     /// The OS says this app may not use the microphone.
     fn microphone_denied(&self) -> bool;
+    /// The file names of the Project `app` was last found in, relative to
+    /// its folder. Never blocks: a fresh look runs in the background.
+    fn project_files(&self, _app: &AppInfo) -> Option<Arc<[String]>> {
+        None
+    }
 }
 
 /// Speech-to-text models, loaded lazily and cached.

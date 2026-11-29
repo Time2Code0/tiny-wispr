@@ -61,6 +61,7 @@ import {
 } from "./mock-groups";
 import { validateHotkey } from "./mock-hotkey";
 import { createInstructionsFiles } from "./mock-instructions";
+import { MOCK_PROJECT_FILES } from "./mock-project";
 import { approximatePolish, modelTimeLimitMs } from "./mock-text";
 import { createMockUpdates, type MockUpdateOutcome } from "./mock-updates";
 
@@ -569,8 +570,8 @@ const SAMPLE_TRANSCRIPTS: [raw: string, final: string][] = [
     "Remember to buy oat milk and coffee beans.",
   ],
   [
-    "this function should return early when the list is empty",
-    "This function should return early when the list is empty.",
+    "this function in list format dot ts should return early when the list is empty",
+    "this function in listFormat.ts should return early when the list is empty",
   ],
   [
     "thanks so much for the quick reply that works for me",
@@ -1019,8 +1020,19 @@ export function createMockBackend(): Backend {
     const complete = (polished = true) => {
       timers.skipPolish = null;
       const app = SAMPLE_APPS[index % SAMPLE_APPS.length] ?? SAMPLE_APPS[0];
+      const group = groupForApp(app.id, app.name, state.settings.appGroups);
+      const cleaned =
+        group.groupType === "developer"
+          ? approximatePolish(
+              raw,
+              state.settings.cleanupLevel,
+              group.style,
+              group.groupType,
+              group.useProjectNames ? MOCK_PROJECT_FILES : []
+            )
+          : final;
       const text =
-        state.settings.cleanupLevel === "none" || !polished ? raw : final;
+        state.settings.cleanupLevel === "none" || !polished ? raw : cleaned;
       const entry: HistoryEntry = {
         app: { ...app },
         createdAt: Date.now(),

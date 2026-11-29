@@ -5313,6 +5313,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-service-management",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tracing",
  "tw-core",

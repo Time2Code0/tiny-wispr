@@ -350,6 +350,7 @@ impl Job {
             group_type: group.group_type,
             dictionary: &dictionary,
             snippets: &snippets,
+            project_files: &[],
         };
         let mut texts = Vec::with_capacity(paragraphs.len());
         let mut fixes = 0;

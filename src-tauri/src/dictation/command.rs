@@ -5,7 +5,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
-use tw_core::groups;
 use tw_core::text::command::CommandRequest;
 use tw_core::text::count_words;
 
@@ -63,10 +62,7 @@ pub fn process(
         )));
     }
     let app = deps.desktop.frontmost_app();
-    let group = app.as_ref().map_or_else(
-        || groups::group_by_id(groups::OTHER_GROUP_ID, &settings.app_groups),
-        |app| groups::group_for_app(app.id.as_deref(), &app.name, &settings.app_groups),
-    );
+    let group = pipeline::group_of(&settings, app.as_ref());
     let request = CommandRequest {
         instruction: instruction.clone(),
         selection,

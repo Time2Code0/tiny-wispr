@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useIpcQuery } from "@/hooks/use-ipc-query";
 import {
@@ -70,12 +71,19 @@ function GroupCard({
   groups,
   onChange,
   onPlace,
+  onProjectNames,
 }: {
   group: AppGroup;
   groups: AppGroup[];
   onChange: (id: string, style: WritingStyle) => void;
   onPlace: PlaceApp;
+  onProjectNames: (id: string, on: boolean) => void;
 }) {
+  const projectNamesId = useId();
+  const changeProjectNames = useCallback(
+    (on: boolean) => onProjectNames(group.id, on),
+    [group.id, onProjectNames]
+  );
   const change = useCallback(
     (next: unknown) => {
       if (isStyle(next)) {
@@ -115,6 +123,31 @@ function GroupCard({
       <p className="font-redaction text-base text-foreground">
         {styleSample(group.style, group.groupType)}
       </p>
+      {group.groupType === "developer" ? (
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <label
+              className="font-medium text-foreground text-sm"
+              htmlFor={projectNamesId}
+            >
+              Use project file names
+            </label>
+            <p
+              className="text-pretty text-foreground-muted text-xs"
+              id={`${projectNamesId}-description`}
+            >
+              Spells spoken file names like the files in the folder you're
+              working in. Only file names are read.
+            </p>
+          </div>
+          <Switch
+            aria-describedby={`${projectNamesId}-description`}
+            checked={group.useProjectNames}
+            id={projectNamesId}
+            onCheckedChange={changeProjectNames}
+          />
+        </div>
+      ) : null}
       {group.id === OTHER_GROUP_ID ? (
         <p className="text-pretty text-foreground-muted text-xs">
           Every app that isn't in another group.
@@ -307,6 +340,11 @@ export function StylePage() {
       saveGroups(() => updateAppGroup(id, { style })),
     [saveGroups]
   );
+  const changeProjectNames = useCallback(
+    (id: string, useProjectNames: boolean) =>
+      saveGroups(() => updateAppGroup(id, { useProjectNames })),
+    [saveGroups]
+  );
   const place = useCallback(
     (app: AppRef, groupId: string) =>
       saveGroups(() => placeApp({ id: app.id, name: app.name }, groupId)),
@@ -386,6 +424,7 @@ export function StylePage() {
                 key={group.id}
                 onChange={changeStyle}
                 onPlace={place}
+                onProjectNames={changeProjectNames}
               />
             ))}
           </ul>

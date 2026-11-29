@@ -147,7 +147,7 @@ fn string_for_range(element: &Owned, from: isize, to: isize) -> Option<String> {
     (error == AX_SUCCESS).then(|| string(&out)).flatten()
 }
 
-fn attribute(element: &Owned, name: &str) -> Option<Owned> {
+pub(super) fn attribute(element: &Owned, name: &str) -> Option<Owned> {
     let name = cf_string(name)?;
     let mut out: CfRef = std::ptr::null();
     // SAFETY: live element and attribute name; `out` receives +1.
@@ -190,7 +190,7 @@ fn utf16(value: &Owned, max: isize) -> Option<Vec<u16>> {
     Some(units)
 }
 
-fn string(value: &Owned) -> Option<String> {
+pub(super) fn string(value: &Owned) -> Option<String> {
     utf16(value, isize::MAX).map(|units| String::from_utf16_lossy(&units))
 }
 

@@ -2,6 +2,17 @@ pub(crate) mod focus;
 pub(crate) mod insert;
 pub(crate) mod keys;
 
+pub(crate) mod project {
+    use std::path::PathBuf;
+
+    use crate::AppInfo;
+
+    /// Not read here yet: there is no Project.
+    pub(crate) fn find(_app: &AppInfo) -> Option<PathBuf> {
+        None
+    }
+}
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }

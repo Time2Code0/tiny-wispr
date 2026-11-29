@@ -6,3 +6,4 @@ pub(crate) mod icons;
 pub(crate) mod insert;
 pub(crate) mod keys;
 pub(crate) mod permissions;
+pub(crate) mod project;

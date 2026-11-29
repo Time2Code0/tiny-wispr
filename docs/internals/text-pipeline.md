@@ -23,7 +23,9 @@ samples (16 kHz mono f32)
   │      apply_dictionary   corrections, then casing
   │      developer::code    Developer groups: spoken symbols and case commands
   │                         become code, each piece a placeholder
-  │      (Project file and skill names will be matched here)
+  │      project::name_files Developer groups using Project file names: spoken
+  │                         file names spelled as in the Project, "at …" a mention
+  │      (skill names will be matched here)
   │      snippets           a trigger alone → exactly its expansion, no Polish;
   │                         otherwise each expansion becomes a placeholder
   ├─ Polish, part by part (cleanup ≠ None, a language model active, more than two words)
@@ -82,6 +84,8 @@ Each is a module in `tw-core/src/text/`. They are string functions with long tes
 | `dictionary.rs` | Corrections and casing from the user's dictionary; the Whisper vocabulary prompt | Whole-word, case-insensitive, longest phrase first, newest entry wins. Possessives follow. |
 | `snippets.rs` | Trigger → expansion | Expansions are swapped for private-use placeholder characters while later steps run, and for `[[n]]` in the text the model sees, so neither the model nor the style and whitespace rules touch them. A dictation that is only a trigger becomes exactly the expansion. |
 | `developer.rs` | Developer groups: spoken symbols (`SYMBOLS`, each infix, prefix or backtick) and case commands (`CASES`) become code; `finish_developer` | "at" becomes `@` only at a sentence start or before code. Two dashes or a dash before one letter are a flag (`--force`, `-l`). A case command takes words until punctuation, a symbol, another command or a word in `CASE_STOP`. Commas Whisper puts around a symbol word go. Code at a sentence start gets its first word lowercased. |
+| `names.rs` | Loose matching against a list of real names (`Names::find`), for Project file names and skill names | Key: lowercase letters and digits only. Keys under 3 letters never match. Up to 0, 1 or 2 letters may differ (keys under 5, under 10, longer), one more when every word's Soundex matches (a name's words are split at symbols and camelCase). Names that tie are all returned; the caller decides. |
+| `project.rs` | Developer groups: Project file names in `prepare`, after `developer::code` (`name_files`); `project_vocabulary` for Whisper and Polish | A phrase is 1–4 words or code pieces that contain code (a spoken symbol) or follow the word "at". It must keep the spoken extension, and a spoken `/` matches the same number of trailing path parts. A mention ("at …" or code starting with `@`) becomes `@path` when one file has the name, `@name` otherwise. The closest match wins, then the longest; ties between different spellings match nothing. Matches become code pieces, so Polish keeps them. Runs only when `PipelineContext.project_files` isn't empty. |
 | `style.rs` | Capitals and final punctuation per `WritingStyle` and `GroupType` | Every Style works with every Group type. URLs, emails, paths and code keep their case. Casual in a Messages group drops the final period only in short messages and not after an abbreviation or an ellipsis. Dictionary words keep their capitals in very casual. |
 | `words.rs` | Tokenising, `count_words` | Shared by all of the above |
 
@@ -89,7 +93,7 @@ Input rules for dictionary entries and snippets (`validate_dictionary_entry`, `v
 
 ### Vocabulary hint for Whisper
 
-`vocabulary_prompt(entries, WHISPER_PROMPT_BYTES)` builds `Vocabulary: A, B, C.` (newest first, within 600 bytes) and is passed as Whisper's initial prompt. It's phrased as a labelled sentence on purpose: a bare list makes small models treat speech that repeats it as already transcribed.
+`vocabulary_prompt(entries, WHISPER_PROMPT_BYTES)` builds `Vocabulary: A, B, C.` (newest first, within 600 bytes) and is passed as Whisper's initial prompt. In a Developer group with a Project, up to 20 of its file names (`project_vocabulary`: those with capitals, `-` or `_`, shallowest first) follow the dictionary words while the prompt stays within the 600 bytes, and all 20 go to Polish as names to spell exactly. It's phrased as a labelled sentence on purpose: a bare list makes small models treat speech that repeats it as already transcribed.
 
 ## The language model step
 

@@ -3,6 +3,7 @@ import type {
   AppGroupChanges,
   AppGroupUpdate,
   AppRef,
+  GroupChange,
   GroupType,
   WritingStyle,
 } from "./types";
@@ -329,6 +330,7 @@ function resolve(
     id: group.id,
     name: group.name,
     style: change?.style ?? group.style,
+    useProjectNames: change?.useProjectNames ?? true,
   };
 }
 
@@ -452,14 +454,18 @@ export function updateGroup(
   update: AppGroupUpdate
 ): AppGroupChanges {
   const group = findGroup(id);
-  if (update.style === undefined) {
-    return changes;
-  }
+  const before = changes.groups[id];
+  const style = update.style ?? before?.style;
+  const useProjectNames = update.useProjectNames ?? before?.useProjectNames;
+  const change: GroupChange = {
+    ...(style === undefined || style === group.style ? {} : { style }),
+    ...(useProjectNames === false ? { useProjectNames } : {}),
+  };
   const groups = { ...changes.groups };
-  if (update.style === group.style) {
+  if (Object.keys(change).length === 0) {
     delete groups[id];
   } else {
-    groups[id] = { ...groups[id], style: update.style };
+    groups[id] = change;
   }
   return { ...changes, groups };
 }

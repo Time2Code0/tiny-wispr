@@ -72,6 +72,8 @@ pub struct AppGroup {
     /// Empty for Other, which catches every app that is in no group.
     pub apps: Vec<AppRef>,
     pub built_in: bool,
+    /// Developer groups only: spell spoken file names from the Project.
+    pub use_project_names: bool,
 }
 
 /// The user's changes to one group's settings.
@@ -80,6 +82,9 @@ pub struct AppGroup {
 pub struct GroupChange {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<WritingStyle>,
+    /// Only `false` is stored; on is the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub use_project_names: Option<bool>,
 }
 
 /// Where the user put one app themselves.
@@ -107,6 +112,7 @@ pub struct AppGroupChanges {
 #[serde(rename_all = "camelCase", default)]
 pub struct AppGroupUpdate {
     pub style: Option<WritingStyle>,
+    pub use_project_names: Option<bool>,
 }
 
 /// The style per fixed category, as settings stored it before App groups.
@@ -341,6 +347,13 @@ impl AppGroupChanges {
         if let Some(style) = update.style {
             self.set_style(id, style)?;
         }
+        if let Some(on) = update.use_project_names {
+            let change = self.groups.entry(id.to_owned()).or_default();
+            change.use_project_names = (!on).then_some(false);
+            if *change == GroupChange::default() {
+                self.groups.remove(id);
+            }
+        }
         Ok(())
     }
 
@@ -481,6 +494,7 @@ fn resolve(group: &BuiltInGroup, changes: &AppGroupChanges) -> AppGroup {
         style: change.style.unwrap_or(group.style),
         apps,
         built_in: true,
+        use_project_names: change.use_project_names.unwrap_or(true),
     }
 }
 
@@ -672,6 +686,32 @@ mod tests {
             Err(GroupError::NotFound)
         );
         assert_eq!(group_by_id("gone", &changes).id, OTHER_GROUP_ID);
+    }
+
+    #[test]
+    fn project_file_names_are_on_until_turned_off() {
+        let code = |changes: &AppGroupChanges| {
+            group_for_app(Some("com.microsoft.vscode"), "Code", changes).use_project_names
+        };
+        let mut changes = AppGroupChanges::default();
+        assert!(code(&changes));
+        let off = AppGroupUpdate {
+            use_project_names: Some(false),
+            ..AppGroupUpdate::default()
+        };
+        changes.update(DEVELOPER_TOOLS_ID, off).unwrap();
+        assert!(!code(&changes));
+        let json = serde_json::to_value(&changes).unwrap();
+        assert_eq!(
+            json["groups"][DEVELOPER_TOOLS_ID],
+            serde_json::json!({ "useProjectNames": false })
+        );
+        let on = AppGroupUpdate {
+            use_project_names: Some(true),
+            ..AppGroupUpdate::default()
+        };
+        changes.update(DEVELOPER_TOOLS_ID, on).unwrap();
+        assert_eq!(changes, AppGroupChanges::default());
     }
 
     fn app_ref(id: &str, name: &str) -> AppRef {
