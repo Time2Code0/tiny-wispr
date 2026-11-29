@@ -117,6 +117,8 @@ export function noticeTone(kind: NoticeKind): NoticeTone {
     case "noModel":
     case "timeLimitWarning":
     case "polishTimedOut":
+    case "commandTimedOut":
+    case "commandNeedsModel":
       return "warning";
     default:
       return "neutral";
@@ -141,7 +143,10 @@ export function noticeCommand(notice: Notice): NoticeCommand | null {
     case "openSettings":
       return {
         kind: "openMain",
-        route: notice.kind === "noModel" ? "models" : "settings",
+        route:
+          notice.kind === "noModel" || notice.kind === "commandNeedsModel"
+            ? "models"
+            : "settings",
       };
     default:
       return null;
@@ -165,7 +170,14 @@ export function announcement(state: DictationState): string {
 }
 
 export function stageLabel(state: DictationState): string {
-  return state.stage === "polishing" ? "Polishing" : "Transcribing";
+  switch (state.stage) {
+    case "polishing":
+      return "Polishing";
+    case "editing":
+      return "Editing";
+    default:
+      return "Transcribing";
+  }
 }
 
 /** Extra margin around each interactive piece, so edges aren't fiddly. */

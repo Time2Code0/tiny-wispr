@@ -49,6 +49,7 @@ describe("capsuleView", () => {
     expect(view({}, { hovered: true })).toBe("hover");
     expect(view({ mode: "hold", phase: "listening" })).toBe("hold");
     expect(view({ mode: "handsFree", phase: "listening" })).toBe("handsFree");
+    expect(view({ mode: "command", phase: "listening" })).toBe("hold");
     expect(view({ phase: "processing", stage: "polishing" })).toBe(
       "processing"
     );
@@ -105,6 +106,8 @@ describe("noticeTone", () => {
     expect(noticeTone("pasteFailed")).toBe("warning");
     expect(noticeTone("noModel")).toBe("warning");
     expect(noticeTone("timeLimitWarning")).toBe("warning");
+    expect(noticeTone("commandTimedOut")).toBe("warning");
+    expect(noticeTone("commandNeedsModel")).toBe("warning");
     expect(noticeTone("noMicrophone")).toBe("error");
     expect(noticeTone("error")).toBe("error");
   });
@@ -130,6 +133,9 @@ describe("noticeCommand", () => {
       kind: "openMain",
       route: "models",
     });
+    expect(
+      noticeCommand(notice({ action, kind: "commandNeedsModel" }))
+    ).toEqual({ kind: "openMain", route: "models" });
     expect(noticeCommand(notice({ action, kind: "noMicrophone" }))).toEqual({
       kind: "openMain",
       route: "settings",
@@ -158,6 +164,9 @@ describe("announcement", () => {
     expect(
       announcement({ ...IDLE, phase: "processing", stage: "polishing" })
     ).toBe("Polishing");
+    expect(
+      announcement({ ...IDLE, phase: "processing", stage: "editing" })
+    ).toBe("Editing");
     expect(
       announcement({
         ...IDLE,
