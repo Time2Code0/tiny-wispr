@@ -67,7 +67,10 @@ On the Style page, each group has a card with its group type, its style, a sampl
 
 - **Move an app:** click it and choose another group. It leaves the group it was in.
 - **Remove an app:** click it and choose **Remove from** the group. It goes back to Other.
-- **Add an app:** click **Add app** on a group and pick one of the apps you've dictated into. The menu says which group each one is in now. Adding apps that are open now or by choosing the app file comes in a later version.
+- **Add an app:** click **Add app** on a group and pick from one of three places. The lists say which group each app is in now.
+  - **Open apps:** the apps that are running now. It isn't shown on Linux with Wayland, which doesn't let apps see each other.
+  - **Apps you've dictated into:** the last 20 apps from your history.
+  - **Choose an app file…:** pick the app itself: an `.app` in Applications on macOS, its `.exe` on Windows, or its `.desktop` entry or program file on Linux. Tiny Wispr reads the app's id from the file and asks for no permission.
 - **Make a group:** click **New group**, give it a name, a group type and a style, then add apps to it from its card.
 - **Rename a group or change its group type:** open the **…** menu on its card. Names can't be empty, can be up to 40 characters long and must differ from every other group's name, ignoring case.
 - **Delete a group:** choose **Delete group** in the **…** menu. Its apps go to Other and its group instructions are deleted. A deleted built-in group no longer catches its default apps.
