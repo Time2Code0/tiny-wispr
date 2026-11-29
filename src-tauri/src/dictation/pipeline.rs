@@ -76,6 +76,7 @@ pub fn process(
             vocabulary,
             instructions: instruction_layers(deps, &settings, app.as_ref(), &group),
             cursor_context: field.around.as_ref().and_then(CursorContext::for_polish),
+            write_in: group.write_in.clone(),
         },
         polish_started,
         skip_polish,
@@ -206,6 +207,8 @@ pub struct PolishContext {
     /// The text around the cursor in the focused field, for this Dictation
     /// only.
     pub cursor_context: Option<CursorContext>,
+    /// The group's "Write in" language, `None` for the one the user speaks.
+    pub write_in: Option<String>,
 }
 
 /// Whisper's cleaned text to the text to insert: everything before Polish,
@@ -232,7 +235,7 @@ pub fn format(
         placeholders: Vec::new(),
         instructions: polish.instructions,
         cursor_context: polish.cursor_context,
-        write_in: None,
+        write_in: polish.write_in,
         reasoning_model: false,
     };
     let requests = prepared.requests(&base);

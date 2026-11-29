@@ -377,6 +377,8 @@ impl Job {
                     vocabulary: vocabulary.clone(),
                     instructions: instructions.clone(),
                     cursor_context: None,
+                    // A transcript stays in the language of the recording.
+                    write_in: None,
                 },
                 &polish_started,
                 &AtomicBool::new(false),

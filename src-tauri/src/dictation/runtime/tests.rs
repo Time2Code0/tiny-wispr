@@ -1784,3 +1784,51 @@ fn apps_outside_developer_groups_get_no_skill_names() {
     assert_eq!(h.dictate(), "Use the code review skill.");
     assert!(lock(&h.desktop.skill_lookups).is_empty());
 }
+
+fn write_in(h: &Harness, group: &str, code: &str) {
+    h.data
+        .settings
+        .update(|s| {
+            let update = tw_core::groups::AppGroupUpdate {
+                write_in: Some(Some(code.into())),
+                ..Default::default()
+            };
+            s.app_groups.update(group, update).unwrap();
+        })
+        .unwrap();
+}
+
+#[test]
+fn the_groups_write_in_language_reaches_the_model_and_its_answer_is_pasted() {
+    let model = FakePolisher::new(|_| Some("We can meet tomorrow at the office.".into()));
+    let mut h = Harness::new(Setup {
+        text: " Wir können uns morgen im Büro treffen.",
+        polisher: Some(model.clone()),
+        ..Setup::default()
+    });
+    write_in(&h, tw_core::groups::WORK_MESSAGES_ID, "en");
+    *lock(&h.desktop.frontmost) = Some(AppInfo {
+        name: "Slack".into(),
+        id: Some("com.tinyspeck.slackmacgap".into()),
+    });
+    assert_eq!(h.dictate(), "We can meet tomorrow at the office.");
+    let requests = model.requests();
+    assert_eq!(requests[0].write_in.as_deref(), Some("en"));
+    let prompt = tw_core::text::polish::build_prompt(&requests[0]);
+    assert!(prompt.system.contains("Reply in English"));
+
+    // Other still writes in the language the user speaks.
+    *lock(&h.desktop.frontmost) = None;
+    h.dictate();
+    assert_eq!(model.requests()[1].write_in, None);
+}
+
+#[test]
+fn command_mode_gets_the_groups_write_in_language() {
+    let model = FakePolisher::commands("I'll be late tomorrow.");
+    let mut h = command_mode(" Schreib, dass ich morgen später komme.", model.clone());
+    write_in(&h, tw_core::groups::OTHER_GROUP_ID, "en");
+    h.command();
+    h.pump_until("insertion", |h| !h.inserted().is_empty());
+    assert_eq!(model.command_requests()[0].write_in.as_deref(), Some("en"));
+}
