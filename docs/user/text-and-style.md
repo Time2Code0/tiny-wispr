@@ -82,7 +82,7 @@ Your changes are kept as changes, so when an update teaches Tiny Wispr a new app
 
 Icons come from the app itself: on macOS from the app bundle, on Linux from the app's `.desktop` entry. Windows shows a plain tile for now, as does any app whose icon can't be found.
 
-With a language model, the style and the group type are part of what the model is told, so it writes in that style itself: a formal email gets its greeting and sign-off on their own lines, and very casual text reads like a text message rather than mechanically lowercased. No style rule runs after the model.
+With a language model, the style and the group type are part of what the model is told, so it writes in that style itself: an email gets its greeting and sign-off on their own lines, whatever the style, and very casual text reads like a text message rather than mechanically lowercased. No style rule runs after the model.
 
 ### Write in
 

@@ -243,9 +243,7 @@ pub(super) fn style_rule(style: WritingStyle, group_type: GroupType) -> String {
         WritingStyle::Excited => "Tone: upbeat and excited, ending with an exclamation mark (!).",
     };
     let extra = match (style, group_type) {
-        (WritingStyle::Formal, GroupType::Email) => {
-            " Put a greeting and a sign-off on their own lines."
-        }
+        (_, GroupType::Email) => " Put a greeting and a sign-off on their own lines.",
         (WritingStyle::Casual, GroupType::Messages) => " A short message has no period at the end.",
         _ => "",
     };
@@ -1085,6 +1083,15 @@ mod tests {
             first_answer(&formal_email),
             "We should meet at 3 at the cafe, the one on Main Street."
         );
+
+        for style in [
+            WritingStyle::Casual,
+            WritingStyle::VeryCasual,
+            WritingStyle::Excited,
+        ] {
+            let email = prompt(style, GroupType::Email);
+            assert!(email.system.contains("greeting"), "{style:?}");
+        }
 
         let developer = prompt(WritingStyle::Formal, GroupType::Developer);
         assert!(
