@@ -38,6 +38,10 @@ impl Desktop for SystemDesktop {
         tw_os::insert::insert_text(text, &options).map_err(|err| err.to_string())
     }
 
+    fn copy(&self, text: &str) -> Result<(), String> {
+        tw_os::insert::copy_to_clipboard(text).map_err(|err| err.to_string())
+    }
+
     fn play(&self, sound: Sound) {
         crate::sound::play(sound);
     }

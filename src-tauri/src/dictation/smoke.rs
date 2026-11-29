@@ -148,6 +148,10 @@ impl Desktop for FileDesktop {
         fs::write(&self.out, text).map_err(|err| err.to_string())
     }
 
+    fn copy(&self, text: &str) -> Result<(), String> {
+        fs::write(&self.out, text).map_err(|err| err.to_string())
+    }
+
     fn play(&self, sound: Sound) {
         tracing::info!(?sound, "smoke: sound");
     }

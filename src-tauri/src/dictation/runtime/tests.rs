@@ -126,6 +126,8 @@ struct FakeDesktop {
     frontmost: Mutex<Option<AppInfo>>,
     focused: Mutex<FocusedField>,
     inserted: Mutex<Vec<String>>,
+    /// Text put on the clipboard to stay there.
+    copied: Mutex<Vec<String>>,
     sounds: Mutex<Vec<Sound>>,
     fail_insert: AtomicBool,
     /// Whether each insertion was terminal-safe.
@@ -153,6 +155,11 @@ impl Desktop for FakeDesktop {
         }
         lock(&self.inserted).push(text.to_owned());
         lock(&self.into_terminal).push(terminal);
+        Ok(())
+    }
+
+    fn copy(&self, text: &str) -> Result<(), String> {
+        lock(&self.copied).push(text.to_owned());
         Ok(())
     }
 
@@ -405,6 +412,10 @@ impl Harness {
 
     fn inserted(&self) -> Vec<String> {
         lock(&self.desktop.inserted).clone()
+    }
+
+    fn copied(&self) -> Vec<String> {
+        lock(&self.desktop.copied).clone()
     }
 
     fn notice(&self) -> Option<NoticeKind> {
@@ -1312,8 +1323,9 @@ fn command_mode_replaces_the_selection_with_the_models_answer() {
 
     h.command();
     assert_eq!(h.view().mode, Some(tw_core::DictationMode::Command));
-    h.pump_until("insertion", |h| !h.inserted().is_empty());
-    h.pump_until("idle", |h| h.phase() == DictationPhase::Idle);
+    h.pump_until("the Landing notice", |h| {
+        h.notice() == Some(NoticeKind::Landed)
+    });
 
     assert_eq!(h.inserted(), vec!["Sorry, I can't make Thursday."]);
     let requests = model.command_requests();
@@ -1400,4 +1412,87 @@ fn with_no_selection_command_mode_changes_nothing() {
         assert!(model.command_requests().is_empty());
         assert!(h.inserted().is_empty());
     }
+}
+
+fn notes() -> AppInfo {
+    AppInfo {
+        name: "Notes".into(),
+        id: Some("com.apple.Notes".into()),
+    }
+}
+
+/// One dictation into Notes whose focused field is `editable`; returns the
+/// notice it ended with.
+fn dictate_into_notes(h: &mut Harness, editable: Editable) -> Option<tw_core::Notice> {
+    *lock(&h.desktop.frontmost) = Some(notes());
+    *lock(&h.desktop.focused) = FocusedField {
+        editable,
+        around: None,
+    };
+    h.hold_and_release();
+    h.pump_until("a notice", |h| h.notice().is_some());
+    h.view().notice
+}
+
+#[test]
+fn a_paste_shows_the_landing_notice_for_the_app_that_received_it() {
+    let mut h = Harness::new(Setup::default());
+    let notice = dictate_into_notes(&mut h, Editable::Yes).unwrap();
+    assert_eq!(notice.kind, NoticeKind::Landed);
+    assert_eq!(notice.text, "Pasted into Notes");
+    assert_eq!(notice.app, Some(notes()));
+    assert_eq!(h.inserted(), vec!["Hello world."]);
+    assert!(h.copied().is_empty());
+}
+
+#[test]
+fn with_no_text_field_the_text_is_copied_and_left_on_the_clipboard() {
+    let mut h = Harness::new(Setup::default());
+    h.data
+        .settings
+        .update(|s| s.landing_notice = false)
+        .unwrap();
+    let notice = dictate_into_notes(&mut h, Editable::No).unwrap();
+    assert_eq!(notice.kind, NoticeKind::Copied);
+    assert_eq!(notice.text, "Copied to clipboard");
+    assert_eq!(notice.app, Some(notes()));
+    assert_eq!(h.copied(), vec!["Hello world."]);
+    assert!(h.inserted().is_empty(), "nothing was pasted");
+    assert_eq!(h.data.history.get().entries().len(), 1);
+}
+
+#[test]
+fn when_the_field_is_unknown_the_text_is_pasted_as_before() {
+    let mut h = Harness::new(Setup::default());
+    let notice = dictate_into_notes(&mut h, Editable::Unknown).unwrap();
+    assert_eq!(notice.kind, NoticeKind::Landed);
+    assert_eq!(h.inserted(), vec!["Hello world."]);
+    assert!(h.copied().is_empty());
+}
+
+#[test]
+fn with_the_landing_notice_off_a_paste_shows_nothing() {
+    let mut h = Harness::new(Setup::default());
+    h.data
+        .settings
+        .update(|s| s.landing_notice = false)
+        .unwrap();
+    *lock(&h.desktop.frontmost) = Some(notes());
+    assert_eq!(h.dictate(), "Hello world.");
+    // The insertion thread reports right after pasting.
+    while let Ok(msg) = h.rx.recv_timeout(Duration::from_millis(200)) {
+        h.runtime.handle(msg, h.now);
+    }
+    assert_eq!(h.phase(), DictationPhase::Idle);
+    assert_eq!(h.notice(), None);
+}
+
+#[test]
+fn a_commands_result_shows_the_landing_notice_too() {
+    let mut h = command_mode(" Make this shorter.", FakePolisher::commands("Short."));
+    *lock(&h.desktop.frontmost) = Some(notes());
+    h.command();
+    h.pump_until("a notice", |h| h.notice().is_some());
+    assert_eq!(h.notice(), Some(NoticeKind::Landed));
+    assert_eq!(h.inserted(), vec!["Short."]);
 }
