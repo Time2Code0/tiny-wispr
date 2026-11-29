@@ -401,6 +401,7 @@ fn run_case(polisher: &LlmPolisher, case: &Case, level: CleanupLevel) -> Outcome
         group_type: case.group_type.unwrap_or(GroupType::Writing),
         vocabulary: case.vocabulary.iter().map(|w| (*w).to_owned()).collect(),
         placeholders: case.placeholders.iter().map(|p| (*p).to_owned()).collect(),
+        cursor_context: None,
         reasoning_model: false,
     };
     let fail = |detail: String| Outcome {

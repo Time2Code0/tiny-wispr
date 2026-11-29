@@ -123,6 +123,7 @@ pub fn format(
         group_type: ctx.group_type,
         vocabulary,
         placeholders: Vec::new(),
+        cursor_context: None,
         reasoning_model: false,
     };
     let requests = prepared.requests(&base);

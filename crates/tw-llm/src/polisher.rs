@@ -315,6 +315,7 @@ mod tests {
             group_type: GroupType::Writing,
             vocabulary: vec![],
             placeholders: vec![],
+            cursor_context: None,
             reasoning_model: false,
         }
     }
