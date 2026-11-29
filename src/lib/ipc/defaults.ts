@@ -11,6 +11,7 @@ export function defaultSettings(platform: Platform): Settings {
     dictationMode: "hold",
     historyRetention: "forever",
     insertionMethod: "paste",
+    landingNotice: true,
     languages: { autoDetect: true, selected: ["en"] },
     launchAtLogin: false,
     llmModel: null,
