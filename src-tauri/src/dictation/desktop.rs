@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tw_audio::{AudioError, CaptureEvent, EventCallback, LevelCallback, Recorder, Recording};
 use tw_core::dictation::machine::{Problem, Sound};
 use tw_core::text::AppInfo;
-use tw_core::{PermissionKind, PermissionStatus, Settings};
+use tw_core::{FocusedField, PermissionKind, PermissionStatus, Settings};
 use tw_os::insert::InsertOptions;
 
 use super::{AudioSource, Desktop};
@@ -19,6 +19,10 @@ impl Desktop for SystemDesktop {
             tracing::debug!(%err, "could not read the frontmost app");
             None
         })
+    }
+
+    fn focused_field(&self) -> FocusedField {
+        tw_os::focus::focused_field()
     }
 
     fn insert(&self, text: &str, settings: &Settings) -> Result<(), String> {

@@ -367,6 +367,7 @@ impl Job {
                 &ctx,
                 raw,
                 vocabulary.clone(),
+                None,
                 &polish_started,
                 &AtomicBool::new(false),
             );

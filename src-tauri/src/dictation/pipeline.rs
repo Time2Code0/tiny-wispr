@@ -4,13 +4,13 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tw_core::Settings;
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
 use tw_core::groups;
 use tw_core::settings::Languages;
 use tw_core::text::count_words;
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::polish::PolishRequest;
+use tw_core::{CursorContext, Settings};
 use tw_stt::{SttError, TranscribeOptions};
 
 use super::{Deps, Polisher};
@@ -62,6 +62,7 @@ pub fn process(
     }
 
     let app = deps.desktop.frontmost_app();
+    let field = deps.desktop.focused_field();
     let group = app.as_ref().map_or_else(
         || groups::group_by_id(groups::OTHER_GROUP_ID, &settings.app_groups),
         |app| groups::group_for_app(app.id.as_deref(), &app.name, &settings.app_groups),
@@ -79,6 +80,7 @@ pub fn process(
         &ctx,
         &raw,
         vocabulary,
+        field.around.as_ref().and_then(CursorContext::for_polish),
         polish_started,
         skip_polish,
     );
@@ -103,7 +105,8 @@ pub fn transcribe_options(settings: &Settings, vocabulary: &[String]) -> Transcr
 
 /// Whisper's cleaned text to the text to insert: everything before Polish,
 /// then Polish part by part when a language model is selected, then the
-/// steps after it. A part the model fails on, or doesn't answer before
+/// steps after it. `cursor_context` is what the model sees around the
+/// cursor. A part the model fails on, or doesn't answer before
 /// `skip` is set, gets the Style rules instead. Returns the text and the
 /// number of fixes made.
 pub fn format(
@@ -112,6 +115,7 @@ pub fn format(
     ctx: &PipelineContext,
     raw: &str,
     vocabulary: Vec<String>,
+    cursor_context: Option<CursorContext>,
     polish_started: &dyn Fn(u32),
     skip: &AtomicBool,
 ) -> (String, u32) {
@@ -123,7 +127,7 @@ pub fn format(
         group_type: ctx.group_type,
         vocabulary,
         placeholders: Vec::new(),
-        cursor_context: None,
+        cursor_context,
         reasoning_model: false,
     };
     let requests = prepared.requests(&base);
