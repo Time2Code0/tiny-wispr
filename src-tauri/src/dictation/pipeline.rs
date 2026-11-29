@@ -2,19 +2,24 @@
 //! Whisper → the cleanup order of ADR 0001 (Basic cleanup, dictionary,
 //! snippets, Polish, dictionary again).
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tw_core::dictation::machine::{Outcome, Problem, Transcript};
-use tw_core::groups;
+use tw_core::groups::{self, AppGroup, GroupType};
 use tw_core::instructions::InstructionLayers;
 use tw_core::settings::Languages;
 use tw_core::text::count_words;
 use tw_core::text::pipeline::{self, PipelineContext};
 use tw_core::text::polish::PolishRequest;
+use tw_core::text::{AppInfo, CleanupLevel, project_vocabulary};
 use tw_core::{CursorContext, Settings};
 use tw_stt::{SttError, TranscribeOptions};
 
 use super::{Deps, Polisher};
+
+/// Project file names added to Whisper's and the model's vocabulary.
+const PROJECT_VOCABULARY: usize = 20;
 
 /// `None` when cancelled: the machine has moved on and wants no answer.
 /// `polish_started` gets the number of words sent to the language model;
@@ -40,7 +45,12 @@ pub fn process(
     };
     let dictionary = deps.data.dictionary.get();
     let snippets = deps.data.snippets.get();
-    let vocabulary: Vec<String> = dictionary.iter().map(|e| e.word.clone()).collect();
+    let app = deps.desktop.frontmost_app();
+    let group = group_of(&settings, app.as_ref());
+    let files = project_files(deps, &settings, app.as_ref(), &group);
+    let files: &[String] = files.as_deref().unwrap_or_default();
+    let mut vocabulary: Vec<String> = dictionary.iter().map(|e| e.word.clone()).collect();
+    vocabulary.extend(project_vocabulary(files, PROJECT_VOCABULARY));
     let options = transcribe_options(&settings, &vocabulary);
     let audio = tw_audio::vad::trim_silence(samples);
     let transcript = match engine.transcribe(audio, &options, cancel) {
@@ -62,19 +72,14 @@ pub fn process(
         return Some(Outcome::NoSpeech);
     }
 
-    let app = deps.desktop.frontmost_app();
     let field = deps.desktop.focused_field();
-    let group = app.as_ref().map_or_else(
-        || groups::group_by_id(groups::OTHER_GROUP_ID, &settings.app_groups),
-        |app| groups::group_for_app(app.id.as_deref(), &app.name, &settings.app_groups),
-    );
     let ctx = PipelineContext {
         level: settings.cleanup_level,
         style: group.style,
         group_type: group.group_type,
         dictionary: &dictionary,
         snippets: &snippets,
-        project_files: &[],
+        project_files: files,
     };
     let (text, fixes) = format(
         deps.polisher.as_ref(),
@@ -98,6 +103,32 @@ pub fn process(
         app,
         fixes,
     }))
+}
+
+/// The App group of `app`; Other when no app is in front.
+pub fn group_of(settings: &Settings, app: Option<&AppInfo>) -> AppGroup {
+    app.map_or_else(
+        || groups::group_by_id(groups::OTHER_GROUP_ID, &settings.app_groups),
+        |app| groups::group_for_app(app.id.as_deref(), &app.name, &settings.app_groups),
+    )
+}
+
+/// The file names of `app`'s Project when its group uses them: Developer
+/// groups with "Use project file names" on, above Cleanup level None.
+pub fn project_files(
+    deps: &Deps,
+    settings: &Settings,
+    app: Option<&AppInfo>,
+    group: &AppGroup,
+) -> Option<Arc<[String]>> {
+    let used = group.group_type == GroupType::Developer
+        && group.use_project_names
+        && settings.cleanup_level != CleanupLevel::None;
+    if used {
+        deps.desktop.project_files(app?)
+    } else {
+        None
+    }
 }
 
 /// Whisper options for the user's languages, biased towards the dictionary.

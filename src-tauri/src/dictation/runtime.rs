@@ -220,6 +220,10 @@ impl Runtime {
                 }
                 self.capturing = Some(job);
                 self.audio.start(job, settings.microphone.clone());
+                // Look up the Project while the user speaks.
+                let app = self.deps.desktop.frontmost_app();
+                let group = pipeline::group_of(&settings, app.as_ref());
+                let _ = pipeline::project_files(&self.deps, &settings, app.as_ref(), &group);
                 // Load the model while the user speaks.
                 let transcribers = Arc::clone(&self.deps.transcribers);
                 let (hold, released) = channel();

@@ -11,7 +11,10 @@ use tw_os::insert::InsertOptions;
 
 use super::{AudioSource, Desktop};
 
-pub struct SystemDesktop;
+#[derive(Default)]
+pub struct SystemDesktop {
+    projects: tw_os::project::Projects,
+}
 
 impl Desktop for SystemDesktop {
     fn frontmost_app(&self) -> Option<AppInfo> {
@@ -41,6 +44,10 @@ impl Desktop for SystemDesktop {
 
     fn microphone_denied(&self) -> bool {
         tw_os::permissions::status(PermissionKind::Microphone) == PermissionStatus::Denied
+    }
+
+    fn project_files(&self, app: &AppInfo) -> Option<Arc<[String]>> {
+        self.projects.files(app)
     }
 }
 

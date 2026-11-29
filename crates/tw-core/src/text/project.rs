@@ -140,6 +140,31 @@ impl<'a> Files<'a> {
     }
 }
 
+/// Up to `max` file names for Whisper's vocabulary and Polish's names to
+/// keep: those whose spelling a model wouldn't guess (capitals, `-` or `_`),
+/// the shallowest first.
+pub fn project_vocabulary(paths: &[String], max: usize) -> Vec<String> {
+    let mut by_depth: Vec<(usize, &str)> = paths
+        .iter()
+        .map(|p| (p.matches('/').count(), file_name(p)))
+        .filter(|(_, name)| {
+            let stem = name.rsplit_once('.').map_or(*name, |(stem, _)| stem);
+            !stem.is_empty() && stem.contains(|c: char| c.is_uppercase() || c == '-' || c == '_')
+        })
+        .collect();
+    by_depth.sort_by_key(|(depth, _)| *depth);
+    let mut names: Vec<String> = Vec::new();
+    for (_, name) in by_depth {
+        if names.len() == max {
+            break;
+        }
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
 /// A run of units that names a file.
 struct Span {
     /// The first unit replaced, an "at" included.
@@ -339,6 +364,32 @@ mod tests {
         let c = ctx(GroupType::Developer, &files);
         let fixes = run_with_fixes("fix ipc types dot ts", &c).fixes;
         assert_eq!(fixes.spoken_commands, 2);
+    }
+
+    #[test]
+    fn names_with_their_own_spelling_teach_the_models() {
+        let paths: Vec<String> = [
+            "src/lib/ipc/ipcTypes.ts",
+            "README.md",
+            "src/index.ts",
+            "scripts/make-speech-fixture.sh",
+            "docs/README.md",
+            "src/main.tsx",
+            "crates/tw_core/Cargo.toml",
+        ]
+        .iter()
+        .map(|&p| p.to_owned())
+        .collect();
+        assert_eq!(
+            super::project_vocabulary(&paths, 10),
+            [
+                "README.md",
+                "make-speech-fixture.sh",
+                "Cargo.toml",
+                "ipcTypes.ts"
+            ]
+        );
+        assert_eq!(super::project_vocabulary(&paths, 1), ["README.md"]);
     }
 
     #[test]

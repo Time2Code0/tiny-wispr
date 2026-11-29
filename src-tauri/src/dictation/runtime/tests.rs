@@ -77,15 +77,18 @@ impl AudioSource for FakeSource {
 struct FakeTranscriber {
     text: String,
     gate: Option<Mutex<Receiver<()>>>,
+    /// Whisper's initial prompt for each transcription.
+    prompts: Mutex<Vec<Option<String>>>,
 }
 
 impl Transcriber for FakeTranscriber {
     fn transcribe(
         &self,
         samples: &[f32],
-        _options: &TranscribeOptions,
+        options: &TranscribeOptions,
         _cancel: &AtomicBool,
     ) -> SttResult<Transcript> {
+        lock(&self.prompts).push(options.initial_prompt.clone());
         if let Some(gate) = &self.gate {
             lock(gate)
                 .recv_timeout(WAIT)
@@ -126,11 +129,17 @@ struct FakeDesktop {
     fail_insert: AtomicBool,
     /// Whether each insertion was terminal-safe.
     into_terminal: Mutex<Vec<bool>>,
+    /// The frontmost app's Project files.
+    project: Mutex<Option<Vec<String>>>,
 }
 
 impl Desktop for FakeDesktop {
     fn frontmost_app(&self) -> Option<AppInfo> {
         lock(&self.frontmost).clone()
+    }
+
+    fn project_files(&self, _app: &AppInfo) -> Option<Arc<[String]>> {
+        lock(&self.project).clone().map(Into::into)
     }
 
     fn focused_field(&self) -> FocusedField {
@@ -305,6 +314,7 @@ impl Harness {
                 model: Some(Arc::new(FakeTranscriber {
                     text: setup.text.into(),
                     gate: setup.gate.map(Mutex::new),
+                    prompts: Mutex::default(),
                 })),
             })
         });
@@ -870,6 +880,7 @@ fn the_voice_model_is_held_for_as_long_as_capture_runs() {
     let model = Arc::new(FakeTranscriber {
         text: "Hello.".into(),
         gate: None,
+        prompts: Mutex::default(),
     });
     let mut h = Harness::new(Setup {
         transcribers: Some(Arc::new(FakeTranscribers {
@@ -1121,4 +1132,80 @@ fn fixture(text: &str) -> Option<Vec<f32>> {
         }
     }
     Some(tw_audio::wav::read(&out).ok()?.samples)
+}
+
+fn developer_harness(
+    text: &'static str,
+    polisher: Option<Arc<dyn Polisher>>,
+) -> (Harness, Arc<FakeTranscriber>) {
+    let whisper = Arc::new(FakeTranscriber {
+        text: text.into(),
+        gate: None,
+        prompts: Mutex::default(),
+    });
+    let h = Harness::new(Setup {
+        transcribers: Some(Arc::new(FakeTranscribers {
+            model: Some(Arc::clone(&whisper)),
+        })),
+        polisher,
+        ..Setup::default()
+    });
+    *lock(&h.desktop.frontmost) = Some(AppInfo {
+        name: "Ghostty".into(),
+        id: Some("com.mitchellh.ghostty".into()),
+    });
+    *lock(&h.desktop.project) = Some(vec![
+        "src/lib/ipc/ipcTypes.ts".into(),
+        "src/index.ts".into(),
+        "scripts/index.ts".into(),
+    ]);
+    (h, whisper)
+}
+
+#[test]
+fn project_file_names_spell_spoken_file_names_in_developer_groups() {
+    let (mut h, whisper) = developer_harness(" Fix ipc types dot ts and at index dot ts.", None);
+    assert_eq!(h.dictate(), "fix ipcTypes.ts and @index.ts");
+    let prompt = lock(&whisper.prompts)[0].clone().unwrap_or_default();
+    assert!(prompt.contains("ipcTypes.ts"), "{prompt}");
+
+    h.pump_until("idle", |h| h.phase() == DictationPhase::Idle);
+    h.data
+        .settings
+        .update(|s| {
+            let off = tw_core::groups::AppGroupUpdate {
+                use_project_names: Some(false),
+                ..Default::default()
+            };
+            s.app_groups
+                .update(tw_core::groups::DEVELOPER_TOOLS_ID, off)
+                .unwrap();
+        })
+        .unwrap();
+    assert_eq!(h.dictate(), "fix ipc types.ts and @index.ts");
+    assert_eq!(lock(&whisper.prompts)[1], None, "no names for Whisper");
+}
+
+#[test]
+fn project_file_names_reach_the_model_as_names_to_keep() {
+    let model = FakePolisher::new(|r| Some(r.text.clone()));
+    let (mut h, _) = developer_harness(
+        " Please fix the bug in ipc types dot ts now.",
+        Some(model.clone()),
+    );
+    assert_eq!(h.dictate(), "please fix the bug in ipcTypes.ts now");
+    let request = &model.requests()[0];
+    assert!(request.vocabulary.contains(&"ipcTypes.ts".to_owned()));
+    assert_eq!(request.text, "Please fix the bug in [[1]] now.");
+}
+
+#[test]
+fn apps_outside_developer_groups_get_no_project_names() {
+    let (mut h, whisper) = developer_harness(" Fix ipc types dot ts.", None);
+    *lock(&h.desktop.frontmost) = Some(AppInfo {
+        name: "Notes".into(),
+        id: Some("com.apple.Notes".into()),
+    });
+    assert_eq!(h.dictate(), "Fix ipc types dot ts.");
+    assert_eq!(lock(&whisper.prompts)[0], None);
 }
