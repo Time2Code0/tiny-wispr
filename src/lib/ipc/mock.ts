@@ -60,6 +60,7 @@ import {
   updateGroup,
 } from "./mock-groups";
 import { validateHotkey } from "./mock-hotkey";
+import { createInstructionsFiles } from "./mock-instructions";
 import { approximatePolish } from "./mock-text";
 import { createMockUpdates, type MockUpdateOutcome } from "./mock-updates";
 
@@ -107,6 +108,11 @@ export interface MockControls {
   fileFails: (kind: FileErrorKind | null) => void;
   /** The rectangles last sent with `set_pill_hit_regions`. */
   readonly hitRegions: readonly PillRect[];
+  /**
+   * Changes Your instructions file as another editor would, without the
+   * limit, e.g. to see the warning for a long file.
+   */
+  instructionsFile: (text: string) => void;
   /** Fixes the simulated input level (0..1), or `null` for simulated speech. */
   level: (value: number | null) => void;
   /**
@@ -745,6 +751,7 @@ export function createMockBackend(): Backend {
   const now = Date.now();
   const listeners = new Map<EventName, Set<(payload: never) => void>>();
 
+  const instructions = createInstructionsFiles();
   const state = {
     dictation: {
       elapsedMs: 0,
@@ -1279,6 +1286,7 @@ export function createMockBackend(): Backend {
       platform,
       totalMemoryBytes: 36 * 1024 ** 3,
     }),
+    get_instructions: ({ scope }) => instructions.read(scope),
     get_listener_status: () => listenerStatus(),
     get_permissions: () => state.permissions,
     get_recommendation: () => ({
@@ -1398,6 +1406,7 @@ export function createMockBackend(): Backend {
       return appGroups(next.appGroups);
     },
     save_file_transcript: () => true,
+    set_instructions: ({ scope, text }) => instructions.write(scope, text),
     set_pill_hit_regions: ({ rects }) => {
       state.hitRegions = rects;
       return null;
@@ -1547,6 +1556,9 @@ export function createMockBackend(): Backend {
     },
     get hitRegions() {
       return state.hitRegions;
+    },
+    instructionsFile(text) {
+      instructions.edit({ kind: "user" }, text);
     },
     level(value) {
       state.fixedLevel =
