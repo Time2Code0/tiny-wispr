@@ -62,6 +62,39 @@ pub fn with_groups(apps: Vec<AppRef>, changes: &AppGroupChanges) -> Vec<RecentAp
         .collect()
 }
 
+/// The apps with App instructions, by the ids their files are kept under,
+/// each with a name and the group it is in now. The name comes from the
+/// built-in table, the user's placement or the apps dictated into, else
+/// the id.
+pub fn instructed_apps(
+    ids: Vec<String>,
+    recent: &[AppRef],
+    changes: &AppGroupChanges,
+) -> Vec<RecentApp> {
+    let name_of = |id: &str| -> String {
+        if let Some(known) = built_in_app(id) {
+            return known.name.to_owned();
+        }
+        if let Some(placed) = changes.apps.get(id) {
+            return placed.name.clone();
+        }
+        recent
+            .iter()
+            .find(|app| app_key(&app.id) == id || app_key(&app.name) == id)
+            .map_or_else(|| id.to_owned(), |app| app.name.clone())
+    };
+    ids.into_iter()
+        .map(|id| {
+            let name = name_of(&id);
+            RecentApp {
+                group_id: group_for_app(Some(&id), &name, changes).id,
+                id,
+                name,
+            }
+        })
+        .collect()
+}
+
 /// A group as the user sees it: the built-in defaults with their changes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1285,6 +1318,36 @@ mod tests {
 #[cfg(test)]
 mod custom_group_tests {
     use super::*;
+
+    #[test]
+    fn instructed_apps_have_a_name_and_their_group() {
+        let mut changes = AppGroupChanges::default();
+        changes.delete_group(EMAIL_ID).unwrap();
+        changes
+            .place_app(&app_ref("com.figma.desktop", "Figma"), WORK_MESSAGES_ID)
+            .unwrap();
+        let ids = vec![
+            "com.apple.mail".to_owned(),
+            "com.figma.desktop".to_owned(),
+            "com.example.notebook".to_owned(),
+            "org.example.gone".to_owned(),
+        ];
+        let recent = [app_ref("com.example.Notebook", "Notebook")];
+        let apps = instructed_apps(ids, &recent, &changes);
+        let got: Vec<_> = apps
+            .iter()
+            .map(|a| (a.id.as_str(), a.name.as_str(), a.group_id.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("com.apple.mail", "Mail", OTHER_GROUP_ID),
+                ("com.figma.desktop", "Figma", WORK_MESSAGES_ID),
+                ("com.example.notebook", "Notebook", OTHER_GROUP_ID),
+                ("org.example.gone", "org.example.gone", OTHER_GROUP_ID),
+            ]
+        );
+    }
 
     fn app_ref(id: &str, name: &str) -> AppRef {
         AppRef {

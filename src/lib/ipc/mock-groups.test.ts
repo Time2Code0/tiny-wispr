@@ -8,6 +8,7 @@ import {
   appId,
   groupById,
   groupForApp,
+  instructedApps,
   mockIcon,
   OTHER_GROUP_ID,
   placeApp,
@@ -211,6 +212,22 @@ describe("mock app groups", () => {
   it("has icons for built-in apps only", () => {
     expect(mockIcon("slack")?.startsWith("data:image/svg+xml,")).toBe(true);
     expect(mockIcon(NOTES.id)).toBeNull();
+  });
+});
+
+describe("mock instructed apps", () => {
+  it("names each app and says which group it is in, as instructed_apps does", () => {
+    const changes = placeApp(NONE, MAIL, "other");
+    const ids = ["com.apple.mail", "com.example.notebook", "org.example.gone"];
+    const recent = [{ id: "com.example.Notebook", name: "Notebook" }];
+    expect(instructedApps(ids, recent, changes)).toEqual([
+      { groupId: "other", id: "com.apple.mail", name: "Mail" },
+      { groupId: "other", id: "com.example.notebook", name: "Notebook" },
+      { groupId: "other", id: "org.example.gone", name: "org.example.gone" },
+    ]);
+    expect(instructedApps(["com.apple.mail"], [], NONE)[0]?.groupId).toBe(
+      "email"
+    );
   });
 });
 

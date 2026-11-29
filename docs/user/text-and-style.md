@@ -199,7 +199,7 @@ The answer checks still apply, but words that appear in your instructions don't 
 Besides your own, there are two more layers, each written the same way and limited to 1,000 characters:
 
 - **Group instructions**, for every app in one app group ("In work chats, keep it short"). Open **Instructions** at the bottom of the group's card. When it's closed, it shows the first line, or **None**.
-- **App instructions**, for one app only ("Sign off with Cheers in Mail"). Click the app on its group card and choose **Add instructions**. They belong to the app, not the group: when you move the app to another group, they move with it, and when you remove it from its group they still apply in Other.
+- **App instructions**, for one app only ("Sign off with Cheers in Mail"). Click the app on its group card and choose **Add instructions**. They belong to the app, not the group: when you move the app to another group, they move with it, and when you remove it from its group they still apply in Other. Other's card lists such apps under **Apps with their own instructions**, so you can still edit their instructions or move them to a group.
 
 For each dictation the layers are added in this order: Tiny Wispr's own (always), yours, the group's, then the app's. Where they disagree, the later, more specific layer wins, so you can make an exception for one group or app without rewriting the general ones. Other has instructions too; they apply to every app that isn't in another group, and to [transcribed files](transcribe-files.md).
 

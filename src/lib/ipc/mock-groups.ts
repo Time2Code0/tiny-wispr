@@ -6,6 +6,7 @@ import type {
   CustomGroup,
   GroupChange,
   GroupType,
+  RecentApp,
   WritingStyle,
 } from "./types";
 
@@ -423,6 +424,26 @@ export function groupForApp(
   };
   const group = (id === null ? undefined : lookup(id)) ?? lookup(name);
   return groupById(group ?? OTHER_GROUP_ID, changes);
+}
+
+/** Mirrors `instructed_apps`: the apps with App instructions, named from the
+ * built-in table, the user's placement or the apps dictated into, with the
+ * group each is in now. */
+export function instructedApps(
+  ids: readonly string[],
+  recent: readonly AppRef[],
+  changes: AppGroupChanges
+): RecentApp[] {
+  const nameOf = (id: string) =>
+    builtInApp(id)?.name ??
+    changes.apps[id]?.name ??
+    recent.find((app) => appKey(app.id) === id || appKey(app.name) === id)
+      ?.name ??
+    id;
+  return ids.map((id) => {
+    const name = nameOf(id);
+    return { groupId: groupForApp(id, name, changes).id, id, name };
+  });
 }
 
 /** Mirrors `app_id`: the id an app's App instructions are kept under, the

@@ -70,10 +70,15 @@ pub fn set_instructions(
     Ok(state.data.instructions.write(&scope, &text)?)
 }
 
-/// The ids of the apps that have App instructions.
+/// The apps that have App instructions, with the group each is in now.
 #[tauri::command]
-pub fn list_app_instructions(state: State<'_, AppState>) -> Vec<String> {
-    state.data.instructions.app_ids()
+pub fn list_app_instructions(state: State<'_, AppState>) -> Vec<groups::RecentApp> {
+    let recent = state.data.history.read(|history| history.recent_apps());
+    groups::instructed_apps(
+        state.data.instructions.app_ids(),
+        &recent,
+        &state.data.settings.get().app_groups,
+    )
 }
 
 #[tauri::command]

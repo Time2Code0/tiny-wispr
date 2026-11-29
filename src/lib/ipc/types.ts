@@ -659,8 +659,8 @@ export interface Commands {
   /** Installs the downloaded update and restarts the app. */
   install_update: { args: undefined; result: null };
   list_app_groups: { args: undefined; result: AppGroup[] };
-  /** The ids of the apps that have App instructions. */
-  list_app_instructions: { args: undefined; result: string[] };
+  /** The apps that have App instructions, with the group each is in now. */
+  list_app_instructions: { args: undefined; result: RecentApp[] };
   list_dictionary: { args: undefined; result: DictionaryEntry[] };
   list_history: {
     args: { cursor: string | null; query: string | null };

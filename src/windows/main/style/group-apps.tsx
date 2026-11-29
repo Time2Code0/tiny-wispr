@@ -1,6 +1,7 @@
+import type { ReactNode } from "react";
 import type { AppGroup, AppRef, RecentApp } from "@/lib/ipc";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 
 import { NoteIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 
@@ -142,10 +143,14 @@ function AppChip({
               </PlaceItem>
             ))}
           </MenuGroup>
-          <MenuSeparator />
-          <PlaceItem app={app} groupId={OTHER_GROUP_ID} onPlace={onPlace}>
-            Remove from {group.name}
-          </PlaceItem>
+          {group.id === OTHER_GROUP_ID ? null : (
+            <>
+              <MenuSeparator />
+              <PlaceItem app={app} groupId={OTHER_GROUP_ID} onPlace={onPlace}>
+                Remove from {group.name}
+              </PlaceItem>
+            </>
+          )}
         </MenuPopup>
       </Menu>
       <Dialog onOpenChange={setEditing} open={editing}>
@@ -313,8 +318,8 @@ export function GroupApps({
   onInstructionsSaved,
   onPlace,
 }: {
-  /** Ids of the apps that have App instructions. */
-  appsWithInstructions: readonly string[];
+  /** The apps that have App instructions. */
+  appsWithInstructions: readonly RecentApp[];
   group: AppGroup;
   groups: AppGroup[];
   onInstructionsSaved: () => void;
@@ -327,7 +332,7 @@ export function GroupApps({
           app={app}
           group={group}
           groups={groups}
-          hasInstructions={appsWithInstructions.includes(app.id)}
+          hasInstructions={appsWithInstructions.some((a) => a.id === app.id)}
           key={app.id}
           onInstructionsSaved={onInstructionsSaved}
           onPlace={onPlace}
@@ -335,5 +340,47 @@ export function GroupApps({
       ))}
       <AddApp group={group} groups={groups} onPlace={onPlace} />
     </ul>
+  );
+}
+
+/** Other's apps that have App instructions, the only apps Other lists, so
+ * their instructions stay visible and editable. */
+export function OtherInstructedApps({
+  apps,
+  groups,
+  onInstructionsSaved,
+  onPlace,
+  other,
+}: {
+  apps: readonly RecentApp[];
+  groups: AppGroup[];
+  onInstructionsSaved: () => void;
+  onPlace: PlaceApp;
+  other: AppGroup;
+}): ReactNode {
+  const headingId = useId();
+  const listed = apps.filter((app) => app.groupId === OTHER_GROUP_ID);
+  if (listed.length === 0) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h4 className="font-medium text-foreground-muted text-xs" id={headingId}>
+        Apps with their own instructions
+      </h4>
+      <ul aria-labelledby={headingId} className="flex flex-wrap gap-1.5">
+        {listed.map((app) => (
+          <AppChip
+            app={app}
+            group={other}
+            groups={groups}
+            hasInstructions
+            key={app.id}
+            onInstructionsSaved={onInstructionsSaved}
+            onPlace={onPlace}
+          />
+        ))}
+      </ul>
+    </div>
   );
 }

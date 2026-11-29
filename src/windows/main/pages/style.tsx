@@ -3,6 +3,7 @@ import type {
   AppRef,
   CleanupLevel,
   GroupType,
+  RecentApp,
   StyleExample,
   WritingStyle,
 } from "@/lib/ipc";
@@ -46,7 +47,11 @@ import {
 
 import { Page, Section } from "../page";
 import { hashFor } from "../route";
-import { GroupApps, type PlaceApp } from "../style/group-apps";
+import {
+  GroupApps,
+  OtherInstructedApps,
+  type PlaceApp,
+} from "../style/group-apps";
 import {
   type ChangeGroupType,
   type CreateGroup,
@@ -71,7 +76,7 @@ const SAVED_MS = 2000;
 const MODELS_EVENTS = ["models:changed"] as const;
 
 const GROUPS_EVENTS = ["settings:changed"] as const;
-const NO_APPS: readonly string[] = [];
+const NO_APPS: readonly RecentApp[] = [];
 
 const STYLE_ITEMS = STYLE_ORDER.map((value) => ({
   label: STYLES[value].label,
@@ -93,7 +98,7 @@ function GroupCard({
   onRename,
   onType,
 }: {
-  appsWithInstructions: readonly string[];
+  appsWithInstructions: readonly RecentApp[];
   group: AppGroup;
   groups: AppGroup[];
   onChange: (id: string, style: WritingStyle) => void;
@@ -187,9 +192,18 @@ function GroupCard({
       ) : null}
       <WriteIn group={group} />
       {group.id === OTHER_GROUP_ID ? (
-        <p className="text-pretty text-foreground-muted text-xs">
-          Every app that isn't in another group.
-        </p>
+        <>
+          <p className="text-pretty text-foreground-muted text-xs">
+            Every app that isn't in another group.
+          </p>
+          <OtherInstructedApps
+            apps={appsWithInstructions}
+            groups={groups}
+            onInstructionsSaved={onInstructionsSaved}
+            onPlace={onPlace}
+            other={group}
+          />
+        </>
       ) : (
         <GroupApps
           appsWithInstructions={appsWithInstructions}
@@ -357,7 +371,7 @@ export function StylePage() {
   const { settings, save } = useSavedSettings();
   const models = useIpcQuery(listModels, MODELS_EVENTS);
   const groups = useIpcQuery(listAppGroups, GROUPS_EVENTS);
-  const instructedApps = useIpcQuery(listAppInstructions);
+  const instructedApps = useIpcQuery(listAppInstructions, GROUPS_EVENTS);
   const [saved, setSaved] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
 

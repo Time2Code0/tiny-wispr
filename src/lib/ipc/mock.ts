@@ -57,6 +57,7 @@ import {
   deleteGroup,
   groupById,
   groupForApp,
+  instructedApps,
   appId as instructionsAppId,
   type LegacyStyles,
   mockIcon,
@@ -1480,7 +1481,12 @@ export function createMockBackend(): Backend {
       return null;
     },
     list_app_groups: () => appGroups(state.settings.appGroups),
-    list_app_instructions: () => instructions.appIds(),
+    list_app_instructions: () =>
+      instructedApps(
+        instructions.appIds(),
+        recentApps(state.history.map((e) => e.app)),
+        state.settings.appGroups
+      ),
     list_dictionary: () => state.dictionary,
     list_history: ({ cursor, query }) => {
       const needle = query?.trim().toLowerCase();
