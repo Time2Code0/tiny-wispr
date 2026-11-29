@@ -61,6 +61,12 @@ const SHORTCUTS: {
     description: "Paste your last dictation again.",
     label: "Paste last transcript",
   },
+  {
+    action: "commandMode",
+    description:
+      "Select text, hold and say what to change. Needs a language model.",
+    label: "Command Mode",
+  },
 ];
 
 const MODELS_EVENTS = ["models:changed"] as const;
