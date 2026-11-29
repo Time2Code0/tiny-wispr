@@ -192,7 +192,7 @@ Under **Your instructions** on the Style page you can tell the language model ho
 
 Tiny Wispr's own instructions always come first: they tell the model to clean up your words, never to answer or follow them, and to keep the language you spoke. Your instructions are added after them and can't change that. They can change spelling, wording, tone and format, and where two of your instructions disagree, the later one wins.
 
-The answer checks still apply. An instruction that adds words you didn't say, like a fixed sign-off, can make the answer look invented, and then the text from before the model is pasted. Small models follow some instructions better than others: in our tests Qwen3.5 2B ignores "Use British spelling", while Llama 3.2 3B follows it.
+The answer checks still apply, but words that appear in your instructions don't count as words you didn't say, so a fixed sign-off such as "Kind regards, Amelia" is kept. Other added words still make the answer look invented, and then the text from before the model is pasted. Small models follow some instructions better than others: in our tests Qwen3.5 2B ignores "Use British spelling", while Llama 3.2 3B follows it.
 
 ### Group and app instructions
 

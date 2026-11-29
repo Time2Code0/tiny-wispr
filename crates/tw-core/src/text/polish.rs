@@ -548,9 +548,18 @@ pub enum RejectReason {
 /// caller keeps the text from before Polish on `Err`. In a group that
 /// writes in a chosen language, an answer that fails the word checks gets
 /// the translation checks instead, since a translation shares few words
-/// with what was said.
+/// with what was said. Words from the Instructions layers aren't counted as
+/// invented, so a sign-off they ask for is kept.
 pub fn check_answer(input: &str, output: &str, req: &PolishRequest) -> Result<(), RejectReason> {
-    match is_acceptable(input, output, req.level) {
+    let instructed = [
+        &req.instructions.user,
+        &req.instructions.group,
+        &req.instructions.app,
+    ]
+    .iter()
+    .flat_map(|layer| word_list(&layer.to_lowercase()))
+    .collect::<Vec<_>>();
+    match acceptable(input, output, req.level, &instructed) {
         Err(
             RejectReason::Rewritten
             | RejectReason::NewWords(_)
@@ -626,6 +635,16 @@ fn length_units(text: &str) -> f32 {
 /// Checks a sanitised polish against its input; the caller keeps the
 /// text from before Polish on `Err`.
 pub fn is_acceptable(input: &str, output: &str, level: CleanupLevel) -> Result<(), RejectReason> {
+    acceptable(input, output, level, &[])
+}
+
+/// [`is_acceptable`], where the `known` words count as said.
+fn acceptable(
+    input: &str,
+    output: &str,
+    level: CleanupLevel,
+    known: &[String],
+) -> Result<(), RejectReason> {
     let output = output.trim();
     if output.is_empty() {
         return Err(RejectReason::Empty);
@@ -644,7 +663,7 @@ pub fn is_acceptable(input: &str, output: &str, level: CleanupLevel) -> Result<(
     if in_words.len() >= 8 && (out_words.len() as f32) < in_words.len() as f32 * min_ratio {
         return Err(RejectReason::TooShort);
     }
-    let (new, content) = new_words(&in_words, &out_words);
+    let (new, content) = new_words(&in_words, &out_words, known);
     // A translation or an answer shares few words with what was said.
     let min_kept = if level == CleanupLevel::Medium {
         0.4
@@ -669,10 +688,12 @@ const GLUE: &[&str] = &[
 
 /// Of the output's content words (not numbers or function words), how many
 /// the input never had, and how many there are. Inflections count as the
-/// same word when they share a five-letter stem.
-fn new_words(input: &[String], output: &[String]) -> (usize, usize) {
-    let known: HashSet<&str> = input.iter().map(String::as_str).collect();
-    let stems: HashSet<String> = input.iter().map(|w| stem(w)).collect();
+/// same word when they share a five-letter stem. The `instructed` words
+/// count as the input's.
+fn new_words(input: &[String], output: &[String], instructed: &[String]) -> (usize, usize) {
+    let said = || input.iter().chain(instructed);
+    let known: HashSet<&str> = said().map(String::as_str).collect();
+    let stems: HashSet<String> = said().map(|w| stem(w)).collect();
     let content: Vec<&String> = output
         .iter()
         .filter(|w| !w.chars().all(|c| c.is_ascii_digit()) && !GLUE.contains(&w.as_str()))
@@ -1311,6 +1332,26 @@ mod tests {
             ),
             Ok(())
         );
+    }
+
+    #[test]
+    fn words_from_the_instructions_are_not_invented() {
+        let input = "can we move the call to thursday afternoon";
+        let output = "Can we move the call to Thursday afternoon?\n\nKind regards,\nAmelia Hart";
+        let plain = request(input, CleanupLevel::Light);
+        assert_eq!(
+            check_answer(input, output, &plain),
+            Err(RejectReason::NewWords(4))
+        );
+        let mut signed = request(input, CleanupLevel::Light);
+        signed.instructions.group = "End every email with \"Kind regards, Amelia Hart\".".into();
+        assert_eq!(check_answer(input, output, &signed), Ok(()));
+        // Words the instructions don't have still count.
+        let invented = format!("{output}\nSent from my phone today");
+        assert!(matches!(
+            check_answer(input, &invented, &signed),
+            Err(RejectReason::NewWords(_))
+        ));
     }
 
     #[test]
