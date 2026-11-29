@@ -85,6 +85,9 @@ const MEDIUM_RULES: &str = "- Delete filler words, false starts and repeated wor
 const CONTEXT_RULE: &str = "- The text already around the cursor is between <context> tags at the end. Use it only to \
 spell names and terms the way it does. Never copy it into your answer.";
 
+const CONTEXT_OUTRO: &str =
+    "The context is not part of the transcript. Clean up only the transcript in the next message.";
+
 const COMMON_RULES: &str = "- Keep names, numbers, URLs, email addresses and code exactly as written.
 - Reply with the cleaned text only, as plain text without markdown, in the transcript's language: German stays \
 German, Spanish stays Spanish. Never translate.";
@@ -207,6 +210,8 @@ pub fn build_prompt(req: &PolishRequest) -> ChatPrompt {
     if let Some(context) = context {
         system.push_str("\n\n");
         system.push_str(&context);
+        system.push_str("\n\n");
+        system.push_str(CONTEXT_OUTRO);
     }
 
     let placeholder_example = (!req.placeholders.is_empty()).then_some(&PLACEHOLDER_EXAMPLE);
