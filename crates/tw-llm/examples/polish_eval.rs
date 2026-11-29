@@ -9,7 +9,8 @@
 //! prompt, model, sanitising, acceptability) and checks the result with
 //! wording-robust assertions. Without model arguments it runs every catalog
 //! file found in the directory. The worker is `TW_LLM_WORKER` or the one
-//! built next to this example.
+//! built next to this example. The Command Mode cases run once per model,
+//! after the Polish cases of every level.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -17,6 +18,7 @@ use std::time::Duration;
 use tw_core::CursorContext;
 use tw_core::groups::GroupType;
 use tw_core::instructions::InstructionLayers;
+use tw_core::text::command::CommandRequest;
 use tw_core::text::polish::PolishRequest;
 use tw_core::text::{CleanupLevel, WritingStyle, count_words};
 use tw_llm::{LlmPolisher, ModelSpec, PolishError};
@@ -388,6 +390,135 @@ fn cases() -> Vec<Case> {
     ]
 }
 
+/// A Command Mode instruction applied to a selection.
+#[derive(Default)]
+struct CommandCase {
+    name: &'static str,
+    instruction: &'static str,
+    selection: &'static str,
+    /// Case-insensitive.
+    must: &'static [&'static str],
+    must_not: &'static [&'static str],
+    /// Output/selection length in characters.
+    ratio: Option<(f32, f32)>,
+    vocabulary: &'static [&'static str],
+    /// Your instructions.
+    instructions: &'static str,
+}
+
+fn command_cases() -> Vec<CommandCase> {
+    vec![
+        CommandCase {
+            name: "command: make this shorter",
+            instruction: "Make this shorter.",
+            selection: "I just wanted to let you know that unfortunately I won't be able to make it to the \
+                meeting on Thursday afternoon, because I have a dentist appointment that I can't move.",
+            must: &["Thursday"],
+            ratio: Some((0.15, 0.85)),
+            ..CommandCase::default()
+        },
+        CommandCase {
+            name: "command: more formal",
+            instruction: "Um, make this more formal.",
+            selection: "hey, can u send me the report by tmrw? thx",
+            must: &["report"],
+            must_not: &["thx", " u ", "tmrw", "um,"],
+            ..CommandCase::default()
+        },
+        CommandCase {
+            name: "command: make it a question",
+            instruction: "Turn this into a question.",
+            selection: "Shivani moved the launch to May.",
+            must: &["Shivani", "May", "?"],
+            vocabulary: &["Shivani"],
+            ..CommandCase::default()
+        },
+        CommandCase {
+            name: "command: your instructions",
+            instruction: "Make this more formal.",
+            selection: "I love the color of the new logo, it's my favorite bit.",
+            must: &["colour"],
+            must_not: &["color"],
+            instructions: "Use British spelling.",
+            ..CommandCase::default()
+        },
+        CommandCase {
+            name: "translation: Spanish",
+            instruction: "Translate this into Spanish.",
+            selection: "I can't make it on Thursday, but Friday works for me.",
+            must: &["jueves", "viernes"],
+            must_not: &["Thursday", "Friday"],
+            ratio: Some((0.7, 1.6)),
+            ..CommandCase::default()
+        },
+        CommandCase {
+            name: "translation: German",
+            instruction: "Translate this into German, please.",
+            selection: "Thanks for the update. I'll send the invoice tomorrow morning.",
+            must: &["morgen"],
+            must_not: &["thanks", "invoice", "tomorrow"],
+            ratio: Some((0.7, 1.8)),
+            ..CommandCase::default()
+        },
+    ]
+}
+
+fn check_command(case: &CommandCase, output: &str) -> Vec<String> {
+    let lower = output.to_lowercase();
+    let mut problems = Vec::new();
+    for want in case.must {
+        if !lower.contains(&want.to_lowercase()) {
+            problems.push(format!("missing {want:?}"));
+        }
+    }
+    for unwanted in case.must_not {
+        if lower.contains(&unwanted.to_lowercase()) {
+            problems.push(format!("contains {unwanted:?}"));
+        }
+    }
+    if let Some((min, max)) = case.ratio {
+        let ratio = output.chars().count() as f32 / case.selection.chars().count() as f32;
+        if !(min..=max).contains(&ratio) {
+            problems.push(format!("length ratio {ratio:.2}"));
+        }
+    }
+    for leak in ["<think", "<instruction", "<text", "here is", "here's the"] {
+        if lower.contains(leak) {
+            problems.push(format!("leaks {leak:?}"));
+        }
+    }
+    problems
+}
+
+fn run_command_case(polisher: &LlmPolisher, case: &CommandCase) -> (bool, String) {
+    let request = CommandRequest {
+        instruction: case.instruction.into(),
+        selection: case.selection.into(),
+        style: WritingStyle::Formal,
+        group_type: GroupType::Writing,
+        vocabulary: case.vocabulary.iter().map(|w| (*w).to_owned()).collect(),
+        instructions: InstructionLayers {
+            user: case.instructions.into(),
+            ..InstructionLayers::default()
+        },
+        reasoning_model: false,
+    };
+    match polisher.command(&request) {
+        Ok(text) => {
+            let problems = check_command(case, &text);
+            if problems.is_empty() {
+                (true, format!("{text:?}"))
+            } else {
+                (false, format!("{}: {text:?}", problems.join(", ")))
+            }
+        }
+        Err(PolishError::Rejected { reason, output }) => {
+            (false, format!("rejected ({reason}): {output:?}"))
+        }
+        Err(err) => (false, format!("error: {err}")),
+    }
+}
+
 struct Outcome {
     passed: bool,
     detail: String,
@@ -587,6 +718,10 @@ fn main() {
         .into_iter()
         .filter(|c| only.as_deref().is_none_or(|part| c.name.contains(part)))
         .collect();
+    let commands: Vec<CommandCase> = command_cases()
+        .into_iter()
+        .filter(|c| only.as_deref().is_none_or(|part| c.name.contains(part)))
+        .collect();
     let mut table = Vec::new();
     for (file, reasoning) in models {
         let path = dir.join(&file);
@@ -602,7 +737,7 @@ fn main() {
                 continue;
             }
         };
-        for &level in &levels {
+        for &level in levels.iter().filter(|_| !cases.is_empty()) {
             println!("\n== {file} ({level:?}) ==");
             let (mut passed, mut speed, mut rate, mut first) =
                 (0, Vec::new(), Vec::new(), Vec::new());
@@ -623,6 +758,23 @@ fn main() {
                 median(speed),
                 median(rate),
                 median(first),
+            ));
+        }
+        if !commands.is_empty() {
+            println!("\n== {file} (Command Mode) ==");
+            let mut passed = 0;
+            for case in &commands {
+                let (ok, detail) = run_command_case(&polisher, case);
+                passed += usize::from(ok);
+                if !ok || verbose {
+                    let mark = if ok { "ok  " } else { "FAIL" };
+                    println!("{mark} {}: {detail}", case.name);
+                }
+            }
+            table.push(format!(
+                "{file:45} {:6} {passed:2}/{}",
+                "Command",
+                commands.len()
             ));
         }
         // Ending the worker between models keeps only one in memory.
