@@ -177,7 +177,7 @@ A folder is a skill and a `.md` file is a command. A skill whose `SKILL.md` name
 
 The text in a Developer group also starts in lowercase (words in your dictionary keep their capitals), has no final period and uses straight quotes, so commands and prompts aren't mangled. With a language model, the code reaches the model as a placeholder it can't change, and the model is told to keep every request and question, since what you dictate into an agent is meant for the agent.
 
-Pasting into a terminal (Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm, Windows Terminal, PowerShell, Command Prompt, GNOME Terminal, Konsole) never ends with a line break, so a dictation never runs a command. Text with a line break or more than 100 characters is always pasted rather than typed, so it arrives as one paste. This holds in whichever group you put the terminal.
+Pasting into a terminal (Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm, Windows Terminal, PowerShell, Command Prompt, GNOME Terminal, Konsole) or into any app in a Developer group never ends with a line break, so a dictation never runs a command. Text with a line break or more than 100 characters is always pasted rather than typed, so it arrives as one paste. For the terminals above this holds in whichever group you put them.
 
 At cleanup level None, none of these rules run.
 

@@ -593,11 +593,31 @@ fn a_paste_into_a_terminal_is_terminal_safe() {
     let cases = [
         ("Ghostty", "com.mitchellh.ghostty", true),
         ("Terminal", "com.apple.Terminal", true),
-        ("Cursor", "com.todesktop.230313mzl4w4u92", false),
-        ("Notes", "com.apple.Notes", false),
+        // Every app in a Developer group, as well.
+        ("Cursor", "com.todesktop.230313mzl4w4u92", true),
+        ("Notes", "com.apple.Notes", true),
+        ("TextEdit", "com.apple.TextEdit", false),
     ];
     for (name, id, terminal) in cases {
         let mut h = Harness::new(Setup::default());
+        h.data
+            .settings
+            .update(|s| {
+                let groups = &mut s.app_groups;
+                let mine = groups
+                    .create_group(
+                        "Scripts",
+                        tw_core::GroupType::Developer,
+                        tw_core::WritingStyle::Formal,
+                    )
+                    .unwrap();
+                let notes = tw_core::groups::AppRef {
+                    id: "com.apple.Notes".into(),
+                    name: "Notes".into(),
+                };
+                groups.place_app(&notes, &mine).unwrap();
+            })
+            .unwrap();
         *lock(&h.desktop.frontmost) = Some(AppInfo {
             name: name.into(),
             id: Some(id.into()),

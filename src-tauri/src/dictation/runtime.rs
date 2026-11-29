@@ -389,7 +389,13 @@ impl Runtime {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let app = desktop.frontmost_app();
-            let terminal = tw_core::groups::is_terminal(app.as_ref().and_then(|a| a.id.as_deref()));
+            let terminal = app.as_ref().is_some_and(|a| {
+                tw_core::groups::needs_terminal_safe_paste(
+                    a.id.as_deref(),
+                    &a.name,
+                    &settings.app_groups,
+                )
+            });
             let event =
                 match insertion::deliver(desktop.as_ref(), &text, editable, &settings, terminal) {
                     Ok(delivery) => Event::Inserted {

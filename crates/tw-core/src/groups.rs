@@ -700,6 +700,12 @@ pub fn is_terminal(id: Option<&str>) -> bool {
         .is_some_and(|app| app.terminal)
 }
 
+/// Whether a paste into this app must be terminal-safe: a terminal the app
+/// knows, or any app in a Developer group.
+pub fn needs_terminal_safe_paste(id: Option<&str>, name: &str, changes: &AppGroupChanges) -> bool {
+    is_terminal(id) || group_for_app(id, name, changes).group_type == GroupType::Developer
+}
+
 fn same_name(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }

@@ -54,7 +54,7 @@ Folders with your own skills, added with **Add folder…** and removed with the 
 How your words get into the app:
 
 - **Paste** (default): puts the text on the clipboard, sends the paste shortcut, then restores your clipboard.
-- **Type it out**: types the text as keystrokes, for apps that block paste. Slower for long text. In a terminal, text with a line break or more than 100 characters is pasted anyway (see [Dictating to developer tools](text-and-style.md#dictating-to-developer-tools)).
+- **Type it out**: types the text as keystrokes, for apps that block paste. Slower for long text. In a terminal or an app in a Developer group, text with a line break or more than 100 characters is pasted anyway (see [Dictating to developer tools](text-and-style.md#dictating-to-developer-tools)).
 
 ## Privacy
 
