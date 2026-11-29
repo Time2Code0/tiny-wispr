@@ -240,6 +240,14 @@ struct BuiltInGroup {
     style: WritingStyle,
 }
 
+/// Other, the group every app that is in no other group is in.
+const OTHER_GROUP: BuiltInGroup = BuiltInGroup {
+    id: OTHER_GROUP_ID,
+    name: "Other",
+    group_type: GroupType::Writing,
+    style: WritingStyle::Formal,
+};
+
 const BUILT_IN_GROUPS: [BuiltInGroup; 5] = [
     BuiltInGroup {
         id: PERSONAL_MESSAGES_ID,
@@ -265,12 +273,7 @@ const BUILT_IN_GROUPS: [BuiltInGroup; 5] = [
         group_type: GroupType::Developer,
         style: WritingStyle::Formal,
     },
-    BuiltInGroup {
-        id: OTHER_GROUP_ID,
-        name: "Other",
-        group_type: GroupType::Writing,
-        style: WritingStyle::Formal,
-    },
+    OTHER_GROUP,
 ];
 
 /// A known app: its display name and every id it goes by on each OS,
@@ -502,17 +505,6 @@ impl AppGroupChanges {
         Ok(())
     }
 
-    /// Changes the Style of group `id`. Every Style is allowed in every group.
-    pub fn set_style(&mut self, id: &str, style: WritingStyle) -> Result<(), GroupError> {
-        self.update(
-            id,
-            AppGroupUpdate {
-                style: Some(style),
-                ..AppGroupUpdate::default()
-            },
-        )
-    }
-
     /// Creates a group with no apps and returns its id.
     pub fn create_group(
         &mut self,
@@ -706,9 +698,15 @@ impl AppGroupChanges {
             (OTHER_GROUP_ID, styles.other),
         ];
         for (id, style) in pairs {
-            if !self.groups.contains_key(id) {
-                // Built-in ids always exist.
-                let _ = self.set_style(id, style);
+            let Some(built_in) = built_in_group(id) else {
+                continue;
+            };
+            if !self.groups.contains_key(id) && style != built_in.style {
+                let change = GroupChange {
+                    style: Some(style),
+                    ..GroupChange::default()
+                };
+                self.groups.insert(id.to_owned(), change);
             }
         }
     }
@@ -844,8 +842,7 @@ pub fn app_groups(changes: &AppGroupChanges) -> Vec<AppGroup> {
 
 /// Group `id`, or Other when there is no such group.
 pub fn group_by_id(id: &str, changes: &AppGroupChanges) -> AppGroup {
-    resolve(id, changes)
-        .unwrap_or_else(|| resolve_built_in(&BUILT_IN_GROUPS[BUILT_IN_GROUPS.len() - 1], changes))
+    resolve(id, changes).unwrap_or_else(|| resolve_built_in(&OTHER_GROUP, changes))
 }
 
 /// The id an app's App instructions are kept under, the one its group lists
@@ -894,6 +891,16 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+
+    impl AppGroupChanges {
+        fn update_style(&mut self, id: &str, style: WritingStyle) -> Result<(), GroupError> {
+            let update = AppGroupUpdate {
+                style: Some(style),
+                ..AppGroupUpdate::default()
+            };
+            self.update(id, update)
+        }
+    }
 
     #[test]
     fn apps_resolve_to_their_group_on_every_os() {
@@ -1000,7 +1007,7 @@ mod tests {
         for group in app_groups(&AppGroupChanges::default()) {
             for style in [Formal, Casual, VeryCasual, Excited] {
                 let mut changes = AppGroupChanges::default();
-                changes.set_style(&group.id, style).unwrap();
+                changes.update_style(&group.id, style).unwrap();
                 assert_eq!(group_by_id(&group.id, &changes).style, style);
                 assert_eq!(
                     group_for_app(None, "Unknown", &changes).style,
@@ -1018,7 +1025,7 @@ mod tests {
     fn style_changes() {
         let mut changes = AppGroupChanges::default();
         changes
-            .set_style(WORK_MESSAGES_ID, WritingStyle::Casual)
+            .update_style(WORK_MESSAGES_ID, WritingStyle::Casual)
             .unwrap();
         assert_eq!(
             group_for_app(Some("slack"), "Slack", &changes).style,
@@ -1030,11 +1037,11 @@ mod tests {
         );
         // Back to the default leaves no difference behind.
         changes
-            .set_style(WORK_MESSAGES_ID, WritingStyle::Formal)
+            .update_style(WORK_MESSAGES_ID, WritingStyle::Formal)
             .unwrap();
         assert_eq!(changes, AppGroupChanges::default());
         assert_eq!(
-            changes.set_style("gone", WritingStyle::Casual),
+            changes.update_style("gone", WritingStyle::Casual),
             Err(GroupError::NotFound)
         );
         assert_eq!(group_by_id("gone", &changes).id, OTHER_GROUP_ID);
@@ -1196,10 +1203,10 @@ mod tests {
     fn restore_drops_built_in_changes_and_keeps_the_users_own_apps() {
         let mut changes = AppGroupChanges::default();
         changes
-            .set_style(WORK_MESSAGES_ID, WritingStyle::Casual)
+            .update_style(WORK_MESSAGES_ID, WritingStyle::Casual)
             .unwrap();
         changes
-            .set_style(OTHER_GROUP_ID, WritingStyle::Excited)
+            .update_style(OTHER_GROUP_ID, WritingStyle::Excited)
             .unwrap();
         changes
             .place_app(&app_ref("slack", "Slack"), PERSONAL_MESSAGES_ID)

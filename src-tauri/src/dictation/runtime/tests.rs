@@ -576,9 +576,9 @@ fn the_frontmost_apps_group_style_reaches_the_pasted_text() {
             .settings
             .update(|s| {
                 let groups = &mut s.app_groups;
-                groups.set_style(WORK_MESSAGES_ID, Casual).unwrap();
-                groups.set_style(EMAIL_ID, Excited).unwrap();
-                groups.set_style(OTHER_GROUP_ID, VeryCasual).unwrap();
+                groups.update(WORK_MESSAGES_ID, style(Casual)).unwrap();
+                groups.update(EMAIL_ID, style(Excited)).unwrap();
+                groups.update(OTHER_GROUP_ID, style(VeryCasual)).unwrap();
             })
             .unwrap();
         *lock(&h.desktop.frontmost) = frontmost.clone();
@@ -628,6 +628,13 @@ fn a_paste_into_a_terminal_is_terminal_safe() {
     }
 }
 
+fn style(style: tw_core::WritingStyle) -> tw_core::groups::AppGroupUpdate {
+    tw_core::groups::AppGroupUpdate {
+        style: Some(style),
+        ..tw_core::groups::AppGroupUpdate::default()
+    }
+}
+
 fn word(word: &str, misspelling: Option<&str>) -> DictionaryEntry {
     DictionaryEntry {
         id: word.into(),
@@ -658,9 +665,9 @@ fn very_casual(text: &'static str, polisher: Arc<dyn Polisher>) -> Harness {
         .settings
         .update(|s| {
             s.app_groups
-                .set_style(
+                .update(
                     tw_core::groups::OTHER_GROUP_ID,
-                    tw_core::WritingStyle::VeryCasual,
+                    style(tw_core::WritingStyle::VeryCasual),
                 )
                 .unwrap();
         })
