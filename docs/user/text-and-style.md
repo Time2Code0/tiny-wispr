@@ -63,7 +63,7 @@ An app is found by its id (the macOS bundle id, the Windows exe name or the Linu
 
 The **group type** decides the built-in rules a group follows: Messages and Email have rules of their own (below), Developer has the rules in [Dictating to developer tools](#dictating-to-developer-tools), and Writing has none. You can't add, rename or delete groups or change a group's type yet.
 
-On the Style page, each group has a card with its group type, its style, a sample sentence and its apps, each with its icon. Every style can be chosen in every group.
+On the Style page, each group has a card with its group type, its style, a sample sentence, its [Write in](#write-in) language and its apps, each with its icon. Every style can be chosen in every group.
 
 - **Move an app:** click it and choose another group. It leaves the group it was in.
 - **Remove an app:** click it and choose **Remove from** the group. It goes back to Other.
@@ -76,6 +76,18 @@ Your changes are kept as changes, so when an update teaches Tiny Wispr a new app
 Icons come from the app itself: on macOS from the app bundle, on Linux from the app's `.desktop` entry. Windows shows a plain tile for now, as does any app whose icon can't be found.
 
 With a language model, the style and the group type are part of what the model is told, so it writes in that style itself: a formal email gets its greeting and sign-off on their own lines, and very casual text reads like a text message rather than mechanically lowercased. No style rule runs after the model.
+
+### Write in
+
+Each card has a **Write in** setting: **The language I speak** (the default) or any language Whisper knows. With a chosen language, the language model writes the group's text in it, translating what you said when you spoke another language. Set Work messages to English, for example, and what you say in German comes out in English in Slack.
+
+- It needs a language model. Without one, or while the cleanup level is **None**, the setting is greyed out with a hint, and the text stays in the language you spoke.
+- Polish skips one- and two-word dictations, so those stay in the language you spoke.
+- When the model's answer can't be used, Tiny Wispr pastes your text in the language you spoke, cleaned up by the fixed rules. A translation is checked differently from a cleanup, since it shares few words with what you said: it must be about as long as what you said, keep a question a question, keep the words from your dictionary and keep [snippets](#snippets).
+- Small models translate well between common languages and less well into rarer ones. They sometimes keep both halves of a correction ("Thursday, actually Friday") when they translate.
+- [Command Mode](#in-command-mode) uses it for new text it writes with nothing selected. Changing selected text keeps the language of that text unless you ask for another.
+- Transcribing a file keeps the language of the recording.
+- **Restore default groups** sets the built-in groups back to the language you speak.
 
 Without a language model, or when it fails, fixed rules apply the style:
 
@@ -187,7 +199,7 @@ They are Markdown files next to yours: `instructions/groups/<group id>.md` and `
 
 ### In Command Mode
 
-[Command Mode](dictating.md#command-mode) uses your instructions too, with the group and app instructions of the app you're in, along with your dictionary words and the style of the app group you're in. There the spoken command comes first: "make this casual" wins over a formal style, and "translate this into Spanish" over the language of the text. The cleanup level doesn't apply to commands, so your instructions are used even at **None**. Commands run only on the language model: none of the fixed rules (spoken punctuation, fillers, snippets, style rules) touch the result. With nothing selected, the command writes new text in the same way.
+[Command Mode](dictating.md#command-mode) uses your instructions too, with the group and app instructions of the app you're in, along with your dictionary words and the style of the app group you're in. There the spoken command comes first: "make this casual" wins over a formal style, and "translate this into Spanish" over the language of the text. The cleanup level doesn't apply to commands, so your instructions are used even at **None**. Commands run only on the language model: none of the fixed rules (spoken punctuation, fillers, snippets, style rules) touch the result. With nothing selected, the command writes new text in the same way, in the group's [Write in](#write-in) language when it has one, unless you ask for another.
 
 URLs, email addresses, paths and code keep their capitals and punctuation, and so do the words in your dictionary.
 

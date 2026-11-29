@@ -64,6 +64,10 @@ _Avoid_: Voice command, AI edit, transform
 A user-managed set of apps that share a **Style**, **Group type** and optional Group instructions. Built-in groups are a starting point; the user can rename, delete or create groups and move any app between them. An app belongs to at most one group.
 _Avoid_: Category, app type, app category
 
+**Write in**:
+An **App group**'s output language: the language the user speaks (the default) or a chosen one, which **Polish** writes in, translating when needed. Needs a **Language model**.
+_Avoid_: Output language, target language, translate to
+
 **Other**:
 The fixed **App group** for every app that is in no other group. It cannot be renamed or deleted and has no list of its own.
 _Avoid_: Default group, fallback group, uncategorized

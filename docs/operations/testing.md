@@ -59,7 +59,7 @@ cargo build -p tw-llm-worker
 TINY_WISPR_TEST_MODELS=<models>/llm cargo run -p tw-llm --example polish_eval -- [model.gguf …] [--level light|medium] [--case <name part>]
 ```
 
-Runs 40 dictated transcripts, including protected Snippet placeholders, each Style, Your instructions and text around the cursor that must not be copied, through `LlmPolisher`, the same path the app uses (skip check, prompt, model, sanitising, acceptance), and checks each result with assertions that don't depend on exact wording. Without model arguments it runs every catalog file found in the directory, which for this example is the `llm` folder itself. The worker is `TW_LLM_WORKER` or the one built next to the example. Run it when you change the prompt, the examples or the thresholds in `tw-core/src/text/polish.rs`, and for every new catalog model.
+Runs 47 dictated transcripts, including protected Snippet placeholders, each Style, Your instructions, text around the cursor that must not be copied and groups with a "Write in" language, through `LlmPolisher`, the same path the app uses (skip check, prompt, model, sanitising, acceptance), and checks each result with assertions that don't depend on exact wording. Without model arguments it runs every catalog file found in the directory, which for this example is the `llm` folder itself. The worker is `TW_LLM_WORKER` or the one built next to the example. Run it when you change the prompt, the examples or the thresholds in `tw-core/src/text/polish.rs`, and for every new catalog model.
 
 ## Writing tests
 
