@@ -158,11 +158,32 @@ impl LlmPolisher {
     }
 
     pub fn polish_timed(&self, request: &PolishRequest) -> Result<Polished, PolishError> {
+        self.polish_timed_until(request, &AtomicBool::new(false))
+    }
+
+    /// [`Self::polish`] for a caller that sets `stop` before calling
+    /// [`Self::cancel`]: a cancel that lands before the model starts is
+    /// kept, so the polish ends at once instead of running to the end.
+    pub fn polish_until(
+        &self,
+        request: &PolishRequest,
+        stop: &AtomicBool,
+    ) -> Result<String, PolishError> {
+        self.polish_timed_until(request, stop)
+            .map(|polished| polished.text)
+    }
+
+    fn polish_timed_until(
+        &self,
+        request: &PolishRequest,
+        stop: &AtomicBool,
+    ) -> Result<Polished, PolishError> {
         if !should_polish(&request.text, request.level) {
             return Err(PolishError::Skipped);
         }
         let mut state = self.lock();
         self.cancelled.store(false, Ordering::SeqCst);
+        let stopped = || self.cancelled.load(Ordering::SeqCst) || stop.load(Ordering::SeqCst);
         let model = state.model.clone().ok_or(PolishError::NoModel)?;
         let load_ms = ensure_loaded(&mut state.client, &model)?;
         let mut request = request.clone();
@@ -173,7 +194,7 @@ impl LlmPolisher {
         let mut rejected = None;
         let mut stats: Option<Done> = None;
         for chunk in split_for_polish(&request.text) {
-            if self.cancelled.load(Ordering::SeqCst) {
+            if stopped() {
                 return Err(PolishError::Cancelled);
             }
             let piece = PolishRequest {
@@ -186,7 +207,7 @@ impl LlmPolisher {
                     .collect(),
                 ..request.clone()
             };
-            let done = complete(&mut state.client, &piece);
+            let done = run(&mut state.client, build_prompt(&piece), &stopped);
             state.last_used = Instant::now();
             let done = done?;
             let text = sanitize_output(&done.text);
@@ -229,13 +250,24 @@ impl LlmPolisher {
     /// returns the text to put in its place. Blocks like [`Self::polish`];
     /// [`Self::cancel`] ends it too.
     pub fn command(&self, request: &CommandRequest) -> Result<String, PolishError> {
+        self.command_until(request, &AtomicBool::new(false))
+    }
+
+    /// [`Self::command`] that keeps an early cancel, like
+    /// [`Self::polish_until`].
+    pub fn command_until(
+        &self,
+        request: &CommandRequest,
+        stop: &AtomicBool,
+    ) -> Result<String, PolishError> {
         let mut state = self.lock();
         self.cancelled.store(false, Ordering::SeqCst);
+        let stopped = || self.cancelled.load(Ordering::SeqCst) || stop.load(Ordering::SeqCst);
         let model = state.model.clone().ok_or(PolishError::NoModel)?;
         ensure_loaded(&mut state.client, &model)?;
         let mut request = request.clone();
         request.reasoning_model |= model.reasoning;
-        let done = run(&mut state.client, build_command_prompt(&request));
+        let done = run(&mut state.client, build_command_prompt(&request), &stopped);
         state.last_used = Instant::now();
         let done = done?;
         command_output(&done.text).ok_or(PolishError::Rejected {
@@ -261,12 +293,11 @@ impl LlmPolisher {
     }
 }
 
-/// One model call for one piece of text.
-fn complete(client: &mut LlmClient, request: &PolishRequest) -> Result<Done, PolishError> {
-    run(client, build_prompt(request))
-}
-
-fn run(client: &mut LlmClient, prompt: ChatPrompt) -> Result<Done, PolishError> {
+fn run(
+    client: &mut LlmClient,
+    prompt: ChatPrompt,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Done, PolishError> {
     let mut messages = vec![Message::new(Role::System, prompt.system)];
     for example in prompt.examples {
         messages.push(Message::new(Role::User, example.user));
@@ -282,7 +313,12 @@ fn run(client: &mut LlmClient, prompt: ChatPrompt) -> Result<Done, PolishError> 
         disable_thinking: true,
         ..Completion::default()
     };
-    Ok(client.complete(completion, timeout_for(prompt.max_tokens), &mut |_| {})?)
+    Ok(client.complete_unless(
+        completion,
+        timeout_for(prompt.max_tokens),
+        &mut |_| {},
+        stopped,
+    )?)
 }
 
 /// Generous for a small model on a slow machine (~15 tokens/s), so it only

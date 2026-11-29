@@ -197,9 +197,23 @@ impl LlmClient {
     /// receives text as it is generated when `completion.stream` is set.
     pub fn complete(
         &mut self,
+        completion: Completion,
+        timeout: Duration,
+        on_token: &mut dyn FnMut(&str),
+    ) -> Result<Done> {
+        self.complete_unless(completion, timeout, on_token, &|| false)
+    }
+
+    /// [`Self::complete`], ending with [`ErrorKind::Cancelled`] instead when
+    /// `stopped` holds once the request has its id. A caller that sets its
+    /// flag and then calls [`CancelHandle::cancel`] never loses the cancel,
+    /// however early it lands.
+    pub fn complete_unless(
+        &mut self,
         mut completion: Completion,
         timeout: Duration,
         on_token: &mut dyn FnMut(&str),
+        stopped: &dyn Fn() -> bool,
     ) -> Result<Done> {
         let spec = self.loaded.clone().ok_or(LlmError::NotLoaded)?;
         if !self.is_running() {
@@ -209,6 +223,10 @@ impl LlmClient {
         self.next_id += 1;
         let id = completion.id;
         self.shared.current.store(id, Ordering::SeqCst);
+        if stopped() {
+            self.shared.current.store(0, Ordering::SeqCst);
+            return Err(WorkerError::new(ErrorKind::Cancelled, "cancelled").into());
+        }
         let request = Request::Complete(completion);
         let mut result = self.run(&request, id, timeout, on_token);
         if matches!(result, Err(LlmError::WorkerExited))
