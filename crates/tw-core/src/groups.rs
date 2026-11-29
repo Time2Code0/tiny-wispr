@@ -512,6 +512,26 @@ pub fn group_by_id(id: &str, changes: &AppGroupChanges) -> AppGroup {
     resolve(group, changes)
 }
 
+/// The id an app's App instructions are kept under, the one its group lists
+/// it by. Found like [`group_for_app`]: the platform id, then the display
+/// name. `None` when the app has neither.
+pub fn app_id(id: Option<&str>, name: &str, changes: &AppGroupChanges) -> Option<String> {
+    let known = |raw: &str| -> Option<String> {
+        let key = app_key(raw);
+        match built_in_app(&key) {
+            Some(app) => Some(app.ids[0].to_owned()),
+            None => (!key.is_empty() && changes.apps.contains_key(&key)).then_some(key),
+        }
+    };
+    let id = id.map(app_key).filter(|key| !key.is_empty());
+    let name_key = Some(app_key(name)).filter(|key| !key.is_empty());
+    id.as_deref()
+        .and_then(known)
+        .or_else(|| known(name))
+        .or(id)
+        .or(name_key)
+}
+
 /// The group of an app: the user's own placement, then the built-in
 /// default, then Other. The platform id is tried first, then the display
 /// name.
@@ -933,5 +953,47 @@ mod tests {
                 assert!(seen.insert(*id), "{id} is listed once");
             }
         }
+    }
+
+    #[test]
+    fn an_app_has_one_id_wherever_it_is_and_however_it_reports_itself() {
+        let none = AppGroupChanges::default();
+        let cases: &[(Option<&str>, &str, Option<&str>)] = &[
+            (Some("com.apple.mail"), "Mail", Some("com.apple.mail")),
+            (Some(" com.apple.Mail "), "Mail", Some("com.apple.mail")),
+            (Some("code"), "Code", Some("com.microsoft.vscode")),
+            (Some("Notes.exe"), "Notes", Some("notes")),
+            (None, "Visual Studio Code", Some("visual studio code")),
+            (Some(""), "Notes", Some("notes")),
+            (None, " ", None),
+        ];
+        for (id, name, expected) in cases {
+            assert_eq!(
+                app_id(*id, name, &none).as_deref(),
+                *expected,
+                "{id:?} {name:?}"
+            );
+        }
+
+        // An app placed by its name keeps that id after it reports one.
+        let mut changes = AppGroupChanges::default();
+        changes
+            .place_app(&app_ref("Scrivener", "Scrivener"), EMAIL_ID)
+            .unwrap();
+        assert_eq!(
+            app_id(Some("com.lit.scrivener"), "Scrivener", &changes).as_deref(),
+            Some("scrivener")
+        );
+
+        // The id is the one its group lists, in any group.
+        changes
+            .place_app(&app_ref("code", "Code"), WORK_MESSAGES_ID)
+            .unwrap();
+        let listed = group_by_id(WORK_MESSAGES_ID, &changes)
+            .apps
+            .into_iter()
+            .find(|app| app.name == "Visual Studio Code")
+            .map(|app| app.id);
+        assert_eq!(listed.as_deref(), Some("com.microsoft.vscode"));
     }
 }
