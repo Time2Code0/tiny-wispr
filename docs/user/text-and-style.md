@@ -61,17 +61,21 @@ Tiny Wispr looks at the app you were in when you finished speaking, finds its **
 
 An app is found by its id (the macOS bundle id, the Windows exe name or the Linux window class), then by its name. Tiny Wispr uses the group you put the app in yourself, then the group it's in by default, then Other. An app is in one group at a time.
 
-The **group type** decides the built-in rules a group follows: Messages and Email have rules of their own (below), Developer has the rules in [Dictating to developer tools](#dictating-to-developer-tools), and Writing has none. You can't add, rename or delete groups or change a group's type yet.
+The **group type** decides the built-in rules a group follows: Messages and Email have rules of their own (below), Developer has the rules in [Dictating to developer tools](#dictating-to-developer-tools), and Writing has none. Every group has a group type, Other included, and you can change it.
 
 On the Style page, each group has a card with its group type, its style, a sample sentence and its apps, each with its icon. Every style can be chosen in every group.
 
 - **Move an app:** click it and choose another group. It leaves the group it was in.
 - **Remove an app:** click it and choose **Remove from** the group. It goes back to Other.
 - **Add an app:** click **Add app** on a group and pick one of the apps you've dictated into. The menu says which group each one is in now. Adding apps that are open now or by choosing the app file comes in a later version.
-- **Restore default groups** puts the built-in groups' styles and apps back. Apps Tiny Wispr doesn't know that you added yourself stay where you put them. Group and app instructions stay as they are.
+- **Make a group:** click **New group**, give it a name, a group type and a style, then add apps to it from its card.
+- **Rename a group or change its group type:** open the **…** menu on its card. Names can't be empty, can be up to 40 characters long and must differ from every other group's name, ignoring case.
+- **Delete a group:** choose **Delete group** in the **…** menu. Its apps go to Other and its group instructions are deleted. A deleted built-in group no longer catches its default apps.
+- **Other** can't be renamed or deleted, because it catches every app that isn't in another group. Its group type and style can change.
+- **Restore default groups** brings deleted built-in groups back with their default names and settings, and every app Tiny Wispr knows goes back to its default group, even from one of your own groups. Your own groups stay, with any other apps you added. Instructions you still have stay as they are; a deleted group's instructions don't come back. If one of your groups has the name of a built-in group that comes back, " 2" is added to its name.
 - **Instructions:** each card ends with the group's [instructions](#group-and-app-instructions), and an app's menu has **Add instructions** or **Edit instructions** for that app alone. An app with its own instructions has a note icon next to its name.
 
-Your changes are kept as changes, so when an update teaches Tiny Wispr a new app, it arrives in its default group unless you placed it yourself.
+Your changes are kept as changes, so when an update teaches Tiny Wispr a new app, it arrives in its default group unless you placed it yourself or deleted that group.
 
 Icons come from the app itself: on macOS from the app bundle, on Linux from the app's `.desktop` entry. Windows shows a plain tile for now, as does any app whose icon can't be found.
 
