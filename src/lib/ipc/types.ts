@@ -92,11 +92,29 @@ export interface AppGroup {
   useProjectNames: boolean;
 }
 
+/** The user's changes to one built-in group. */
 export interface GroupChange {
+  /** The user deleted the group: its default apps go to Other. */
+  deleted?: boolean;
+  groupType?: GroupType;
+  name?: string;
   style?: WritingStyle;
   /** Only `false` is stored; on is the default. */
   useProjectNames?: boolean;
 }
+
+/** A group the user created. */
+export interface CustomGroup {
+  groupType: GroupType;
+  id: string;
+  name: string;
+  style: WritingStyle;
+  /** Only `false` is stored; on is the default. */
+  useProjectNames?: boolean;
+}
+
+/** The longest group name, in characters (`MAX_GROUP_NAME_CHARS`). */
+export const MAX_GROUP_NAME_CHARS = 40;
 
 /** Where the user put one app themselves. */
 export interface AppPlacement {
@@ -109,11 +127,18 @@ export interface AppPlacement {
  * and the apps they placed themselves by app key (lowercased id, no `.exe`). */
 export interface AppGroupChanges {
   apps: Record<string, AppPlacement>;
+  /** The groups the user created, in the order they were created. */
+  custom?: CustomGroup[];
   groups: Record<string, GroupChange>;
+  /** The number in the last created group's id; ids are never reused. */
+  lastCustomId?: number;
 }
 
 /** Argument of `update_app_group`; absent fields are left alone. */
 export interface AppGroupUpdate {
+  groupType?: GroupType;
+  /** Other can't be renamed. */
+  name?: string;
   style?: WritingStyle;
   useProjectNames?: boolean;
 }
@@ -588,6 +613,13 @@ export interface Commands {
   clear_history: { args: undefined; result: null };
   complete_onboarding: { args: undefined; result: Settings };
   copy_last_transcript: { args: undefined; result: null };
+  /** Creates a group with no apps, listed just before Other. */
+  create_app_group: {
+    args: { groupType: GroupType; name: string; style: WritingStyle };
+    result: AppGroup[];
+  };
+  /** Deletes a group and its Group instructions; its apps go to Other. */
+  delete_app_group: { args: { id: string }; result: AppGroup[] };
   delete_dictionary_entry: { args: { id: string }; result: null };
   delete_history_entry: { args: { id: string }; result: null };
   delete_model: { args: { id: string }; result: null };
@@ -644,7 +676,8 @@ export interface Commands {
   place_app: { args: { app: AppRef; groupId: string }; result: AppGroup[] };
   request_permission: { args: { kind: PermissionKind }; result: null };
   reset_shortcuts: { args: undefined; result: Settings };
-  /** Drops changes to built-in groups and apps; keeps the user's own apps. */
+  /** Brings back deleted built-in groups and drops changes to built-in
+   * groups and apps; keeps the user's own groups and apps. */
   restore_default_groups: { args: undefined; result: AppGroup[] };
   /** Opens a save dialog; false when the person cancels it. */
   save_file_transcript: {

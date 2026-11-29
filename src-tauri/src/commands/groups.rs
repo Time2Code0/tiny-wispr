@@ -1,7 +1,11 @@
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 
-use tw_core::groups::{self, AppGroup, AppGroupChanges, AppGroupUpdate, AppRef, RecentApp};
+use tw_core::groups::{
+    self, AppGroup, AppGroupChanges, AppGroupUpdate, AppRef, GroupType, RecentApp,
+};
+use tw_core::instructions::InstructionsScope;
+use tw_core::text::WritingStyle;
 
 use crate::commands::settings;
 use crate::error::{CommandError, CommandResult, ErrorKind};
@@ -25,6 +29,41 @@ pub fn update_app_group(
     change_groups(&app, &state, |changes| changes.update(&id, update))
 }
 
+/// Creates a group with no apps. Returns every group, the new one just
+/// before Other, and emits `settings:changed`.
+#[tauri::command]
+pub fn create_app_group(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    group_type: GroupType,
+    style: WritingStyle,
+) -> CommandResult<Vec<AppGroup>> {
+    change_groups(&app, &state, |changes| {
+        changes.create_group(&name, group_type, style).map(drop)
+    })
+}
+
+/// Deletes a group and its Group instructions; its apps go to Other.
+/// Other can't be deleted. Returns every group and emits
+/// `settings:changed`.
+#[tauri::command]
+pub fn delete_app_group(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<Vec<AppGroup>> {
+    let groups = change_groups(&app, &state, |changes| changes.delete_group(&id))?;
+    if let Err(err) = state
+        .data
+        .instructions
+        .remove(&InstructionsScope::Group { id })
+    {
+        tracing::warn!(%err, "could not remove the group's instructions");
+    }
+    Ok(groups)
+}
+
 /// Puts `app` in group `groupId`, out of any group it was in. Other
 /// removes it from its group. Returns every group and emits
 /// `settings:changed`.
@@ -40,8 +79,9 @@ pub fn place_app(
     })
 }
 
-/// Drops the changes to built-in groups and built-in apps and keeps the
-/// apps the user placed themselves. Returns every group and emits
+/// Brings back deleted built-in groups, drops the changes to built-in
+/// groups and built-in apps, and keeps the user's own groups and the apps
+/// they placed themselves. Instruction files are kept. Returns every group and emits
 /// `settings:changed`.
 #[tauri::command]
 pub fn restore_default_groups(
@@ -85,7 +125,11 @@ fn change_groups(
 fn group_error(err: groups::GroupError) -> CommandError {
     let kind = match err {
         groups::GroupError::NotFound => ErrorKind::NotFound,
-        groups::GroupError::NoApp => ErrorKind::InvalidInput,
+        groups::GroupError::NoApp
+        | groups::GroupError::Reserved
+        | groups::GroupError::EmptyName
+        | groups::GroupError::NameTooLong
+        | groups::GroupError::NameTaken => ErrorKind::InvalidInput,
     };
     CommandError::new(kind, err.to_string())
 }

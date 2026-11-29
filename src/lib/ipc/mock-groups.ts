@@ -3,12 +3,14 @@ import type {
   AppGroupChanges,
   AppGroupUpdate,
   AppRef,
+  CustomGroup,
   GroupChange,
   GroupType,
   WritingStyle,
 } from "./types";
 
 import { IpcError } from "./errors";
+import { MAX_GROUP_NAME_CHARS } from "./types";
 
 /** Mirrors `tw_core::groups`: the built-in groups and apps, and the rules for
  * applying the user's changes to them. */
@@ -311,43 +313,97 @@ const builtInApp = (key: string) =>
 const placementOf = (app: BuiltInApp, changes: AppGroupChanges) =>
   app.ids.map((id) => changes.apps[id]).find(Boolean);
 
-function resolve(
-  group: (typeof BUILT_IN_GROUPS)[number],
-  changes: AppGroupChanges
-): AppGroup {
-  const change = changes.groups[group.id];
+const builtInGroup = (id: string) => BUILT_IN_GROUPS.find((g) => g.id === id);
+const customGroups = (changes: AppGroupChanges) => changes.custom ?? [];
+
+/** Mirrors `exists`: Other, a built-in group the user didn't delete, or one
+ * they created. */
+const exists = (id: string, changes: AppGroupChanges) => {
+  if (id === OTHER_GROUP_ID) {
+    return true;
+  }
+  return builtInGroup(id)
+    ? changes.groups[id]?.deleted !== true
+    : customGroups(changes).some((g) => g.id === id);
+};
+
+/** Mirrors `default_group`: a built-in app's group, or Other when the user
+ * deleted it. */
+const defaultGroup = (app: BuiltInApp, changes: AppGroupChanges) =>
+  exists(app.group, changes) ? app.group : OTHER_GROUP_ID;
+
+const groupOfBuiltIn = (app: BuiltInApp, changes: AppGroupChanges) =>
+  placementOf(app, changes)?.group ?? defaultGroup(app, changes);
+
+function withApps(group: AppGroup, changes: AppGroupChanges): AppGroup {
+  if (group.id === OTHER_GROUP_ID) {
+    return group;
+  }
   const builtIn = BUILT_IN_APPS.filter(
-    (app) => (placementOf(app, changes)?.group ?? app.group) === group.id
+    (app) => groupOfBuiltIn(app, changes) === group.id
   ).map((app) => ({ id: app.ids[0] ?? "", name: app.name }));
   const placed = Object.entries(changes.apps)
     .filter(([key, p]) => p.group === group.id && !builtInApp(key))
     .map(([id, p]) => ({ id, name: p.name }))
     .sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
-  return {
-    apps: group.id === OTHER_GROUP_ID ? [] : [...builtIn, ...placed],
-    builtIn: true,
-    groupType: group.groupType,
-    id: group.id,
-    name: group.name,
-    style: change?.style ?? group.style,
-    useProjectNames: change?.useProjectNames ?? true,
-  };
+  return { ...group, apps: [...builtIn, ...placed] };
 }
 
-const other = () =>
-  BUILT_IN_GROUPS.find((g) => g.id === OTHER_GROUP_ID) ??
-  (BUILT_IN_GROUPS.at(-1) as (typeof BUILT_IN_GROUPS)[number]);
+function resolve(id: string, changes: AppGroupChanges): AppGroup | undefined {
+  if (!exists(id, changes)) {
+    return;
+  }
+  const builtIn = builtInGroup(id);
+  if (builtIn) {
+    const change = changes.groups[id];
+    return withApps(
+      {
+        apps: [],
+        builtIn: true,
+        groupType: change?.groupType ?? builtIn.groupType,
+        id,
+        name: change?.name ?? builtIn.name,
+        style: change?.style ?? builtIn.style,
+        useProjectNames: change?.useProjectNames ?? true,
+      },
+      changes
+    );
+  }
+  const custom = customGroups(changes).find((g) => g.id === id);
+  return (
+    custom &&
+    withApps(
+      {
+        apps: [],
+        builtIn: false,
+        groupType: custom.groupType,
+        id,
+        name: custom.name,
+        style: custom.style,
+        useProjectNames: custom.useProjectNames ?? true,
+      },
+      changes
+    )
+  );
+}
 
-/** Every group in display order; Other comes last. */
+/** Every group in display order: the built-in groups, the user's own
+ * groups, then Other. */
 export const appGroups = (changes: AppGroupChanges): AppGroup[] =>
-  BUILT_IN_GROUPS.map((group) => resolve(group, changes));
+  [
+    ...BUILT_IN_GROUPS.map((g) => g.id).filter((id) => id !== OTHER_GROUP_ID),
+    ...customGroups(changes).map((g) => g.id),
+    OTHER_GROUP_ID,
+  ]
+    .map((id) => resolve(id, changes))
+    .filter((g): g is AppGroup => g !== undefined);
 
 /** Group `id`, or Other when there is no such group. */
 export const groupById = (id: string, changes: AppGroupChanges): AppGroup =>
-  resolve(BUILT_IN_GROUPS.find((g) => g.id === id) ?? other(), changes);
+  resolve(id, changes) ?? (resolve(OTHER_GROUP_ID, changes) as AppGroup);
 
-/** Mirrors `group_for_app`: the user's placement, then the built-in default,
- * then Other; the id first, then the name. */
+/** Mirrors `group_for_app`: the user's placement, then the built-in default
+ * (unless that group was deleted), then Other; the id first, then the name. */
 export function groupForApp(
   id: string | null,
   name: string,
@@ -359,9 +415,7 @@ export function groupForApp(
       return;
     }
     const known = builtInApp(key);
-    return known
-      ? (placementOf(known, changes)?.group ?? known.group)
-      : changes.apps[key]?.group;
+    return known ? groupOfBuiltIn(known, changes) : changes.apps[key]?.group;
   };
   const group = (id === null ? undefined : lookup(id)) ?? lookup(name);
   return groupById(group ?? OTHER_GROUP_ID, changes);
@@ -390,13 +444,33 @@ export function appId(
   );
 }
 
-const findGroup = (id: string) => {
-  const group = BUILT_IN_GROUPS.find((g) => g.id === id);
-  if (!group) {
-    throw new IpcError("notFound", "That group no longer exists");
+const notFound = () => new IpcError("notFound", "That group no longer exists");
+const invalid = (message: string) => new IpcError("invalidInput", message);
+
+const sameName = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Mirrors `check_name`: trimmed, not empty, not too long, and no other
+ * group has it. */
+function checkName(
+  changes: AppGroupChanges,
+  name: string,
+  except: string | null
+): string {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    throw invalid("Enter a name for the group");
   }
-  return group;
-};
+  if ([...trimmed].length > MAX_GROUP_NAME_CHARS) {
+    throw invalid("Use 40 characters or fewer");
+  }
+  if (
+    appGroups(changes).some((g) => g.id !== except && sameName(g.name, trimmed))
+  ) {
+    throw invalid("There's already a group with that name");
+  }
+  return trimmed;
+}
 
 /** Mirrors `AppGroupChanges::place_app`: Other removes the app from its
  * group, and placing an app where it starts leaves no difference. */
@@ -405,10 +479,12 @@ export function placeApp(
   app: AppRef,
   groupId: string
 ): AppGroupChanges {
-  findGroup(groupId);
+  if (!exists(groupId, changes)) {
+    throw notFound();
+  }
   const key = appKey(app.id);
   if (!key) {
-    throw new IpcError("invalidInput", "That app has no name or id");
+    throw invalid("That app has no name or id");
   }
   const known = builtInApp(key);
   const apps = Object.fromEntries(
@@ -416,11 +492,63 @@ export function placeApp(
       known ? !known.ids.includes(k) : k !== key
     )
   );
-  if (groupId !== (known?.group ?? OTHER_GROUP_ID)) {
+  if (groupId !== (known ? defaultGroup(known, changes) : OTHER_GROUP_ID)) {
     const name = app.name.trim() || known?.name || app.id.trim();
     apps[known?.ids[0] ?? key] = { group: groupId, name };
   }
   return { ...changes, apps };
+}
+
+/** Mirrors `AppGroupChanges::create_group`; the new group's id is the last
+ * one in `custom`. */
+export function createGroup(
+  changes: AppGroupChanges,
+  name: string,
+  groupType: GroupType,
+  style: WritingStyle
+): AppGroupChanges {
+  const checked = checkName(changes, name, null);
+  const lastCustomId = (changes.lastCustomId ?? 0) + 1;
+  const group: CustomGroup = {
+    groupType,
+    id: `group-${lastCustomId}`,
+    name: checked,
+    style,
+  };
+  return {
+    ...changes,
+    custom: [...customGroups(changes), group],
+    lastCustomId,
+  };
+}
+
+/** Mirrors `AppGroupChanges::delete_group`: its apps go to Other, built-in
+ * apps the user moved there included. Other can't be deleted. */
+export function deleteGroup(
+  changes: AppGroupChanges,
+  id: string
+): AppGroupChanges {
+  if (id === OTHER_GROUP_ID) {
+    throw invalid("Other can't be renamed or deleted");
+  }
+  if (!exists(id, changes)) {
+    throw notFound();
+  }
+  const next: AppGroupChanges = builtInGroup(id)
+    ? { ...changes, groups: { ...changes.groups, [id]: { deleted: true } } }
+    : { ...changes, custom: customGroups(changes).filter((g) => g.id !== id) };
+  const apps: AppGroupChanges["apps"] = {};
+  for (const [key, placed] of Object.entries(changes.apps)) {
+    if (placed.group !== id) {
+      apps[key] = placed;
+      continue;
+    }
+    const known = builtInApp(key);
+    if (known && defaultGroup(known, next) !== OTHER_GROUP_ID) {
+      apps[key] = { ...placed, group: OTHER_GROUP_ID };
+    }
+  }
+  return { ...next, apps };
 }
 
 const RECENT_APPS = 20;
@@ -455,42 +583,112 @@ export function mockIcon(id: string): string | null {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-/** Mirrors `AppGroupChanges::restore_defaults`. */
+/** Mirrors `AppGroupChanges::restore_defaults`: deleted built-in groups
+ * come back, the user's own groups and apps stay, and a created group named
+ * like a built-in one gets a number after its name. */
 export function restoreDefaults(changes: AppGroupChanges): AppGroupChanges {
+  const custom = [...customGroups(changes)];
+  custom.forEach((group, i) => {
+    if (!BUILT_IN_GROUPS.some((g) => sameName(g.name, group.name))) {
+      return;
+    }
+    const taken = (candidate: string) =>
+      BUILT_IN_GROUPS.some((g) => sameName(g.name, candidate)) ||
+      custom.some((g, j) => j !== i && sameName(g.name, candidate));
+    let n = 2;
+    while (taken(`${group.name} ${n}`)) {
+      n += 1;
+    }
+    custom[i] = { ...group, name: `${group.name} ${n}` };
+  });
   return {
     ...changes,
     apps: Object.fromEntries(
       Object.entries(changes.apps).filter(([key]) => !builtInApp(key))
     ),
+    ...(changes.custom ? { custom } : {}),
     groups: Object.fromEntries(
-      Object.entries(changes.groups).filter(
-        ([id]) => !BUILT_IN_GROUPS.some((g) => g.id === id)
-      )
+      Object.entries(changes.groups).filter(([id]) => !builtInGroup(id))
     ),
   };
 }
 
-/** Mirrors `AppGroupChanges::update`. Back to a default leaves no difference. */
+function updateCustom(
+  custom: CustomGroup,
+  name: string | undefined,
+  update: AppGroupUpdate
+): CustomGroup {
+  const { useProjectNames: _, ...rest } = custom;
+  const keep = update.useProjectNames ?? custom.useProjectNames;
+  return {
+    ...rest,
+    groupType: update.groupType ?? custom.groupType,
+    name: name ?? custom.name,
+    style: update.style ?? custom.style,
+    ...(keep === false ? { useProjectNames: false } : {}),
+  };
+}
+
+/** The fields of `merged` that differ from built-in group `group`. */
+function differences(
+  group: (typeof BUILT_IN_GROUPS)[number],
+  merged: GroupChange
+): GroupChange {
+  const change: GroupChange = {};
+  if (merged.name !== undefined && merged.name !== group.name) {
+    change.name = merged.name;
+  }
+  if (merged.groupType !== undefined && merged.groupType !== group.groupType) {
+    change.groupType = merged.groupType;
+  }
+  if (merged.style !== undefined && merged.style !== group.style) {
+    change.style = merged.style;
+  }
+  if (merged.useProjectNames === false) {
+    change.useProjectNames = false;
+  }
+  return change;
+}
+
+/** Mirrors `AppGroupChanges::update`. Other can't be renamed; back to a
+ * default leaves no difference; a refused field changes nothing. */
 export function updateGroup(
   changes: AppGroupChanges,
   id: string,
   update: AppGroupUpdate
 ): AppGroupChanges {
-  const group = findGroup(id);
-  const before = changes.groups[id];
-  const style = update.style ?? before?.style;
-  const useProjectNames = update.useProjectNames ?? before?.useProjectNames;
-  const change: GroupChange = {
-    ...(style === undefined || style === group.style ? {} : { style }),
-    ...(useProjectNames === false ? { useProjectNames } : {}),
-  };
-  const groups = { ...changes.groups };
-  if (Object.keys(change).length === 0) {
-    delete groups[id];
-  } else {
-    groups[id] = change;
+  if (!exists(id, changes)) {
+    throw notFound();
   }
-  return { ...changes, groups };
+  if (update.name !== undefined && id === OTHER_GROUP_ID) {
+    throw invalid("Other can't be renamed or deleted");
+  }
+  const name =
+    update.name === undefined ? undefined : checkName(changes, update.name, id);
+  const custom = customGroups(changes).find((g) => g.id === id);
+  if (custom) {
+    return {
+      ...changes,
+      custom: customGroups(changes).map((g) =>
+        g.id === id ? updateCustom(custom, name, update) : g
+      ),
+    };
+  }
+  const group = builtInGroup(id);
+  if (!group) {
+    throw notFound();
+  }
+  const before = changes.groups[id];
+  const change = differences(group, {
+    groupType: update.groupType ?? before?.groupType,
+    name: name ?? before?.name,
+    style: update.style ?? before?.style,
+    useProjectNames: update.useProjectNames ?? before?.useProjectNames,
+  });
+  const { [id]: _, ...groups } = changes.groups;
+  return Object.keys(change).length === 0
+    ? { ...changes, groups }
+    : { ...changes, groups: { ...groups, [id]: change } };
 }
 
 /** The per-category styles settings stored before App groups. */

@@ -6,6 +6,7 @@ import type {
   DictionaryEntryInput,
   EventName,
   Events,
+  GroupType,
   Hotkey,
   HotkeyAction,
   InstructionsScope,
@@ -16,6 +17,7 @@ import type {
   SettingsPatch,
   SnippetInput,
   Unsubscribe,
+  WritingStyle,
 } from "./types";
 
 import { createMockBackend } from "./mock";
@@ -198,6 +200,13 @@ export const listAppInstructions = () =>
 
 // app groups
 export const listAppGroups = () => backend.invoke("list_app_groups", undefined);
+export const createAppGroup = (
+  name: string,
+  groupType: GroupType,
+  style: WritingStyle
+) => backend.invoke("create_app_group", { groupType, name, style });
+export const deleteAppGroup = (id: string) =>
+  backend.invoke("delete_app_group", { id });
 export const updateAppGroup = (id: string, update: AppGroupUpdate) =>
   backend.invoke("update_app_group", { id, update });
 export const placeApp = (app: AppRef, groupId: string) =>

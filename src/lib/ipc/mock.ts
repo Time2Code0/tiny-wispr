@@ -50,6 +50,8 @@ import { createMockFileJobs } from "./mock-files";
 import {
   adoptLegacyStyles,
   appGroups,
+  createGroup,
+  deleteGroup,
   groupById,
   groupForApp,
   appId as instructionsAppId,
@@ -1354,6 +1356,26 @@ export function createMockBackend(): Backend {
         // The page may not have focus; the real backend writes the clipboard itself.
       });
       return null;
+    },
+    create_app_group: ({ groupType, name, style }) => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: createGroup(
+          state.settings.appGroups,
+          name,
+          groupType,
+          style
+        ),
+      });
+      return appGroups(next.appGroups);
+    },
+    delete_app_group: ({ id }) => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: deleteGroup(state.settings.appGroups, id),
+      });
+      instructions.remove({ id, kind: "group" });
+      return appGroups(next.appGroups);
     },
     delete_dictionary_entry: ({ id }) => {
       state.dictionary = state.dictionary.filter((e) => e.id !== id);
