@@ -31,9 +31,6 @@ export const STYLE_ORDER: readonly WritingStyle[] = [
   "excited",
 ];
 
-/** Mirrors `tw_core::groups::OTHER_GROUP_ID`. */
-export const OTHER_GROUP_ID = "other";
-
 /** "Sounds good, let's meet at noon" as each style writes it in a group of
  * `groupType`. */
 export function styleSample(style: WritingStyle, groupType: GroupType): string {

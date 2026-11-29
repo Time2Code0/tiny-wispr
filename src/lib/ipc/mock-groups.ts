@@ -13,11 +13,10 @@ import type {
 import { isLanguage } from "@/lib/languages";
 
 import { IpcError } from "./errors";
-import { MAX_GROUP_NAME_CHARS } from "./types";
+import { MAX_GROUP_NAME_CHARS, OTHER_GROUP_ID } from "./types";
 
 /** Mirrors `tw_core::groups`: the built-in groups and apps, and the rules for
  * applying the user's changes to them. */
-export const OTHER_GROUP_ID = "other";
 
 const BUILT_IN_GROUPS: readonly {
   groupType: GroupType;

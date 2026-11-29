@@ -8,10 +8,10 @@ import {
   deleteGroup,
   groupById,
   groupForApp,
-  OTHER_GROUP_ID,
   restoreDefaults,
   updateGroup,
 } from "./mock-groups";
+import { OTHER_GROUP_ID } from "./types";
 
 const NONE: AppGroupChanges = { apps: {}, groups: {} };
 const SLACK = { id: "com.tinyspeck.slackmacgap", name: "Slack" };

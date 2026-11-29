@@ -10,12 +10,12 @@ import {
   groupForApp,
   instructedApps,
   mockIcon,
-  OTHER_GROUP_ID,
   placeApp,
   recentApps,
   restoreDefaults,
   updateGroup,
 } from "./mock-groups";
+import { OTHER_GROUP_ID } from "./types";
 
 const NONE: AppGroupChanges = { apps: {}, groups: {} };
 

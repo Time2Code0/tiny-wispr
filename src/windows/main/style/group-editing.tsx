@@ -46,9 +46,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { MAX_GROUP_NAME_CHARS } from "@/lib/ipc/types";
+import { MAX_GROUP_NAME_CHARS, OTHER_GROUP_ID } from "@/lib/ipc/types";
 
-import { GROUP_TYPES, OTHER_GROUP_ID, STYLE_ORDER, STYLES } from "./styles";
+import { GROUP_TYPES, STYLE_ORDER, STYLES } from "./styles";
 
 export type CreateGroup = (
   name: string,

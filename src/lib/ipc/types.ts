@@ -119,6 +119,9 @@ export interface CustomGroup {
 /** The longest group name, in characters (`MAX_GROUP_NAME_CHARS`). */
 export const MAX_GROUP_NAME_CHARS = 40;
 
+/** The id of Other (`tw_core::groups::OTHER_GROUP_ID`). */
+export const OTHER_GROUP_ID = "other";
+
 /** Where the user put one app themselves. */
 export interface AppPlacement {
   /** The group id. Other means a built-in app was removed from its group. */

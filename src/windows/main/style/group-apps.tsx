@@ -38,9 +38,9 @@ import {
   readAppFile,
 } from "@/lib/ipc";
 import { IpcError } from "@/lib/ipc/errors";
+import { OTHER_GROUP_ID } from "@/lib/ipc/types";
 
 import { InstructionsEditor, useInstructions } from "./instructions-editor";
-import { OTHER_GROUP_ID } from "./styles";
 
 export type PlaceApp = (app: AppRef, groupId: string) => void;
 

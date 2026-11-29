@@ -61,7 +61,6 @@ import {
   appId as instructionsAppId,
   type LegacyStyles,
   mockIcon,
-  OTHER_GROUP_ID,
   placeApp,
   recentApps,
   restoreDefaults,
@@ -76,6 +75,7 @@ import { MOCK_PROJECT_FILES } from "./mock-project";
 import { MOCK_SKILL_NAMES } from "./mock-skills";
 import { approximatePolish, modelTimeLimitMs } from "./mock-text";
 import { createMockUpdates, type MockUpdateOutcome } from "./mock-updates";
+import { OTHER_GROUP_ID } from "./types";
 
 /**
  * In-memory backend for `pnpm dev` in a plain browser. Each window (tab) has

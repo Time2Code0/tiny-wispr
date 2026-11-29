@@ -50,6 +50,7 @@ import {
   testPolish,
   updateAppGroup,
 } from "@/lib/ipc";
+import { OTHER_GROUP_ID } from "@/lib/ipc/types";
 
 import { Page, Section } from "../page";
 import { hashFor } from "../route";
@@ -67,13 +68,7 @@ import {
   type RenameGroup,
 } from "../style/group-editing";
 import { GroupInstructions } from "../style/group-instructions";
-import {
-  GROUP_TYPES,
-  OTHER_GROUP_ID,
-  STYLE_ORDER,
-  STYLES,
-  styleSample,
-} from "../style/styles";
+import { GROUP_TYPES, STYLE_ORDER, STYLES, styleSample } from "../style/styles";
 import { WriteIn } from "../style/write-in";
 import { YourInstructions } from "../style/your-instructions";
 import { useSavedSettings } from "../use-saved-settings";
@@ -258,7 +253,7 @@ function RestoreGroups({ onRestore }: { onRestore: () => Promise<void> }) {
 
 function TryIt({ groups }: { groups: AppGroup[] }) {
   const [text, setText] = useState("");
-  const [groupId, setGroupId] = useState(groups[0]?.id ?? "other");
+  const [groupId, setGroupId] = useState(groups[0]?.id ?? OTHER_GROUP_ID);
   const [result, setResult] = useState<StyleExample | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
