@@ -73,6 +73,7 @@ pub fn process(
         group_type: group.group_type,
         dictionary: &dictionary,
         snippets: &snippets,
+        project_files: &[],
     };
     let (text, fixes) = format(
         deps.polisher.as_ref(),

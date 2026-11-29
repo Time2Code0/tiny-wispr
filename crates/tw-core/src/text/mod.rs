@@ -4,8 +4,10 @@
 mod developer;
 mod dictionary;
 mod fillers;
+mod names;
 pub mod pipeline;
 pub mod polish;
+mod project;
 mod snippets;
 mod spoken;
 mod style;

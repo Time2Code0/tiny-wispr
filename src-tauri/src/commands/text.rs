@@ -96,6 +96,7 @@ pub fn test_polish(
         group_type: group.group_type,
         dictionary: &dictionary,
         snippets: &snippets,
+        project_files: &[],
     };
     StyleExample {
         text: pipeline::run(&text, &ctx),
