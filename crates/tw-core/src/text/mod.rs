@@ -9,6 +9,7 @@ mod names;
 pub mod pipeline;
 pub mod polish;
 mod project;
+mod skills;
 mod snippets;
 mod spoken;
 mod style;

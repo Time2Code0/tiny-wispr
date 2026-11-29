@@ -86,6 +86,8 @@ pub struct Settings {
     pub cleanup_level: CleanupLevel,
     /// The user's differences from the built-in App groups.
     pub app_groups: AppGroupChanges,
+    /// Folders the user added to the skill folders, as absolute paths.
+    pub extra_skill_folders: Vec<String>,
     /// The per-category styles from before App groups. Read once by
     /// [`Settings::migrate`] and never written back.
     #[serde(rename = "styles", skip_serializing)]
@@ -123,6 +125,7 @@ impl Default for Settings {
             llm_model: None,
             cleanup_level: CleanupLevel::Light,
             app_groups: AppGroupChanges::default(),
+            extra_skill_folders: Vec::new(),
             legacy_styles: None,
             insertion_method: InsertionMethod::Paste,
             restore_clipboard: true,
@@ -182,6 +185,8 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup_level: Option<CleanupLevel>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_skill_folders: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub insertion_method: Option<InsertionMethod>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restore_clipboard: Option<bool>,
@@ -228,6 +233,7 @@ impl Settings {
             stt_model,
             llm_model,
             cleanup_level,
+            extra_skill_folders,
             insertion_method,
             restore_clipboard,
             show_pill_always,
@@ -249,6 +255,15 @@ impl Settings {
         set(&mut self.stt_model, stt_model);
         set(&mut self.llm_model, llm_model);
         set(&mut self.cleanup_level, cleanup_level);
+        if let Some(folders) = extra_skill_folders {
+            self.extra_skill_folders = Vec::new();
+            for folder in folders {
+                let folder = folder.trim();
+                if !folder.is_empty() && !self.extra_skill_folders.iter().any(|f| f == folder) {
+                    self.extra_skill_folders.push(folder.to_owned());
+                }
+            }
+        }
         set(&mut self.insertion_method, insertion_method);
         set(&mut self.restore_clipboard, restore_clipboard);
         set(&mut self.show_pill_always, show_pill_always);
@@ -297,6 +312,21 @@ mod tests {
         assert_eq!(s.app_groups, AppGroupChanges::default());
         assert_eq!(s.shortcuts, Shortcuts::defaults(Platform::current()));
         assert!(s.languages.auto_detect);
+    }
+
+    #[test]
+    fn extra_skill_folders_are_kept_once() {
+        let s = Settings::default().applied(SettingsPatch {
+            extra_skill_folders: Some(vec![
+                "/work/skills".into(),
+                " /work/skills ".into(),
+                String::new(),
+                "/team/skills".into(),
+            ]),
+            ..SettingsPatch::default()
+        });
+        assert_eq!(s.extra_skill_folders, ["/work/skills", "/team/skills"]);
+        assert!(Settings::default().extra_skill_folders.is_empty());
     }
 
     #[test]

@@ -58,6 +58,15 @@ pub trait Desktop: Send + Sync {
     fn project_files(&self, _app: &AppInfo) -> Option<Arc<[String]>> {
         None
     }
+    /// Skill names from the skill folders and `extra_folders`, and with an
+    /// `app` from the Project it was last found in. Never blocks.
+    fn skill_names(
+        &self,
+        _app: Option<&AppInfo>,
+        _extra_folders: &[String],
+    ) -> Option<Arc<[String]>> {
+        None
+    }
 }
 
 /// Speech-to-text models, loaded lazily and cached.

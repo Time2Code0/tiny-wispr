@@ -19,6 +19,7 @@ import { getHardwareInfo } from "@/lib/ipc";
 
 import { Section, SettingGroup, SettingRow } from "../page";
 import { useSavedSettings } from "../use-saved-settings";
+import { SkillFolders } from "./skill-folders";
 import { SwitchRow } from "./switch-row";
 
 const INSERTION: {
@@ -209,6 +210,8 @@ export function SystemSettings() {
           />
         </SettingGroup>
       </Section>
+
+      <SkillFolders />
     </>
   );
 }

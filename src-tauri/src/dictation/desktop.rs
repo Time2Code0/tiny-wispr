@@ -1,6 +1,7 @@
 //! The real seams: the microphone through `tw-audio`, and the OS through
 //! `tw-os`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use tw_audio::{AudioError, CaptureEvent, EventCallback, LevelCallback, Recorder, Recording};
@@ -14,6 +15,7 @@ use super::{AudioSource, Desktop};
 #[derive(Default)]
 pub struct SystemDesktop {
     projects: tw_os::project::Projects,
+    skills: tw_os::skills::Skills,
 }
 
 impl Desktop for SystemDesktop {
@@ -52,6 +54,16 @@ impl Desktop for SystemDesktop {
 
     fn project_files(&self, app: &AppInfo) -> Option<Arc<[String]>> {
         self.projects.files(app)
+    }
+
+    fn skill_names(
+        &self,
+        app: Option<&AppInfo>,
+        extra_folders: &[String],
+    ) -> Option<Arc<[String]>> {
+        let project = app.and_then(|app| self.projects.root(app));
+        let extra: Vec<PathBuf> = extra_folders.iter().map(PathBuf::from).collect();
+        self.skills.names(project.as_deref(), &extra)
     }
 }
 

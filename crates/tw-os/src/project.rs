@@ -324,6 +324,13 @@ impl Projects {
         cached
     }
 
+    /// The Project `app` was last found in. Never looks: [`Self::files`] does.
+    pub fn root(&self, app: &AppInfo) -> Option<PathBuf> {
+        let key = app.id.as_ref().unwrap_or(&app.name);
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.by_app.get(key).cloned()
+    }
+
     fn look(&self, key: &str, app: &AppInfo) {
         let root = (self.find)(app);
         let stale = root.as_ref().is_some_and(|root| {
@@ -546,6 +553,7 @@ mod tests {
         settled(&projects);
         let files = projects.files(&terminal).expect("cached");
         assert_eq!(&*files, ["src/main.rs"]);
+        assert_eq!(projects.root(&terminal), Some(PathBuf::from("/p")));
         settled(&projects);
         assert_eq!(*scans.lock().expect("count"), 1, "fresh names are reused");
         let other = AppInfo {

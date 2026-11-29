@@ -131,6 +131,29 @@ The project is the folder with a `.git` around the terminal's working directory,
 
 To turn this off for a group, switch off **Use project file names** on its card on the Style page.
 
+### Skill names
+
+Tiny Wispr also knows the names of your agent skills and commands, and spells them exactly:
+
+| Say | Get |
+| --- | --- |
+| slash code review | `/code-review`, when you have a `code-review` skill |
+| slash code reviews | `/code-review`: a small mishearing still matches |
+| slash fix bug | `/fix-bug`, when no skill matches |
+| slash review the auth module | `/review the auth module`: no skill matches and it's more than three words, so only the first word joins |
+| use the code review skill | `use the code-review skill` |
+
+"slash" starts a command at the start of a sentence. After another word it's a path, as before: "src slash code review" → `src/code review`. Without a matching skill, up to three words that end the sentence are joined with dashes; otherwise only the first word joins. Before the word "skill", only a skill you really have is spelled; other words stay as you said them. Skill names are matched loosely, as file names are, and the closest skill with the most words wins.
+
+The skill names come from:
+
+- `~/.claude/skills`, `~/.claude/commands` and `~/.agents/skills`
+- the skills and commands of the Claude Code plugins you installed (plugins only listed in a marketplace don't count)
+- the project's `.claude/skills` and `.claude/commands`, when the group uses project file names
+- folders you add under **Skill folders** in Settings → System
+
+A folder is a skill and a `.md` file is a command. A skill whose `SKILL.md` names it differently (`name:` at the top) goes by that name. Up to 20 skill names are also given to Whisper and to the language model as names to keep.
+
 The text in a Developer group also starts in lowercase (words in your dictionary keep their capitals), has no final period and uses straight quotes, so commands and prompts aren't mangled. With a language model, the code reaches the model as a placeholder it can't change, and the model is told to keep every request and question, since what you dictate into an agent is meant for the agent.
 
 Pasting into a terminal (Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm, Windows Terminal, PowerShell, Command Prompt, GNOME Terminal, Konsole) never ends with a line break, so a dictation never runs a command. Text with a line break or more than 100 characters is always pasted rather than typed, so it arrives as one paste. This holds in whichever group you put the terminal.

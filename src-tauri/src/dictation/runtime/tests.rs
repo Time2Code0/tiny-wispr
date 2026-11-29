@@ -134,6 +134,10 @@ struct FakeDesktop {
     into_terminal: Mutex<Vec<bool>>,
     /// The frontmost app's Project files.
     project: Mutex<Option<Vec<String>>>,
+    skills: Mutex<Option<Vec<String>>>,
+    /// Each skill lookup: whether it may use the Project, and the extra
+    /// folders.
+    skill_lookups: Mutex<Vec<(bool, Vec<String>)>>,
 }
 
 impl Desktop for FakeDesktop {
@@ -143,6 +147,11 @@ impl Desktop for FakeDesktop {
 
     fn project_files(&self, _app: &AppInfo) -> Option<Arc<[String]>> {
         lock(&self.project).clone().map(Into::into)
+    }
+
+    fn skill_names(&self, app: Option<&AppInfo>, extra: &[String]) -> Option<Arc<[String]>> {
+        lock(&self.skill_lookups).push((app.is_some(), extra.to_vec()));
+        lock(&self.skills).clone().map(Into::into)
     }
 
     fn focused_field(&self) -> FocusedField {
@@ -1495,4 +1504,70 @@ fn a_commands_result_shows_the_landing_notice_too() {
     h.pump_until("a notice", |h| h.notice().is_some());
     assert_eq!(h.notice(), Some(NoticeKind::Landed));
     assert_eq!(h.inserted(), vec!["Short."]);
+}
+
+#[test]
+fn skill_names_spell_slash_commands_and_named_skills() {
+    let model = FakePolisher::new(|r| Some(r.text.clone()));
+    let (mut h, whisper) = developer_harness(
+        " Slash code reviews. Then run the security review skill.",
+        Some(model.clone()),
+    );
+    *lock(&h.desktop.skills) = Some(vec!["code-review".into(), "security-review".into()]);
+    assert_eq!(
+        h.dictate(),
+        "/code-review. Then run the security-review skill"
+    );
+    let prompt = lock(&whisper.prompts)[0].clone().unwrap_or_default();
+    assert!(prompt.contains("code-review"), "{prompt}");
+    let request = &model.requests()[0];
+    assert!(request.vocabulary.contains(&"security-review".to_owned()));
+}
+
+#[test]
+fn skill_lookups_use_the_extra_folders_and_the_project_switch() {
+    let (mut h, _) = developer_harness(" Slash fix bug.", None);
+    h.data
+        .settings
+        .update(|s| s.extra_skill_folders = vec!["/team/skills".into()])
+        .unwrap();
+    assert_eq!(h.dictate(), "/fix-bug");
+    let lookups = lock(&h.desktop.skill_lookups).clone();
+    assert_eq!(
+        lookups.last(),
+        Some(&(true, vec!["/team/skills".to_owned()]))
+    );
+
+    h.pump_until("idle", |h| h.phase() == DictationPhase::Idle);
+    h.data
+        .settings
+        .update(|s| {
+            let off = tw_core::groups::AppGroupUpdate {
+                use_project_names: Some(false),
+                ..Default::default()
+            };
+            s.app_groups
+                .update(tw_core::groups::DEVELOPER_TOOLS_ID, off)
+                .unwrap();
+        })
+        .unwrap();
+    h.dictate();
+    let lookups = lock(&h.desktop.skill_lookups).clone();
+    assert_eq!(
+        lookups.last().map(|l| l.0),
+        Some(false),
+        "no Project skills"
+    );
+}
+
+#[test]
+fn apps_outside_developer_groups_get_no_skill_names() {
+    let (mut h, _) = developer_harness(" Use the code review skill.", None);
+    *lock(&h.desktop.skills) = Some(vec!["code-review".into()]);
+    *lock(&h.desktop.frontmost) = Some(AppInfo {
+        name: "Notes".into(),
+        id: Some("com.apple.Notes".into()),
+    });
+    assert_eq!(h.dictate(), "Use the code review skill.");
+    assert!(lock(&h.desktop.skill_lookups).is_empty());
 }

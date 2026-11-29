@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::polish::{self, PolishRequest};
 use super::snippets::{Marked, is_placeholder};
 use super::{CleanupLevel, DictionaryEntry, Snippet, WritingStyle};
-use super::{developer, dictionary, fillers, project, snippets, spoken, style};
+use super::{developer, dictionary, fillers, project, skills, snippets, spoken, style};
 use crate::groups::GroupType;
 
 pub use super::developer::{finish_developer, format_developer};
@@ -34,6 +34,9 @@ pub struct PipelineContext<'a> {
     /// The Project's files relative to its folder, `/` between folders.
     /// Empty without a Project or when the group doesn't use its file names.
     pub project_files: &'a [String],
+    /// Skill and command names, without their `/`. Empty outside Developer
+    /// groups.
+    pub skill_names: &'a [String],
 }
 
 /// What the rule-based steps changed in one dictation.
@@ -132,13 +135,13 @@ pub fn prepare<'a>(raw: &str, ctx: &PipelineContext<'a>) -> Prepared<'a> {
     let (text, code, developer_commands) = if developer {
         let coded = developer::code(&text, &dictionary::proper_nouns(ctx.dictionary));
         let (coded, named) = project::name_files(coded, ctx.project_files);
-        let count = coded.count + named;
+        let (coded, skills) = skills::name_skills(coded, ctx.skill_names);
+        let count = coded.count + named + skills;
         let (text, code) = coded.mark();
         (text, code, count)
     } else {
         (text, Vec::new(), 0)
     };
-    // Skill names (#19) are matched next to the file names.
     let alone = snippets::alone(&text, ctx.snippets);
     let mut marked = snippets::mark(&text, ctx.snippets);
     marked.code = code;
@@ -307,6 +310,7 @@ mod tests {
             dictionary,
             snippets,
             project_files: &[],
+            skill_names: &[],
         }
     }
 

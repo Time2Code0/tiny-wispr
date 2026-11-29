@@ -62,6 +62,7 @@ import {
 import { validateHotkey } from "./mock-hotkey";
 import { createInstructionsFiles } from "./mock-instructions";
 import { MOCK_PROJECT_FILES } from "./mock-project";
+import { MOCK_SKILL_NAMES } from "./mock-skills";
 import { approximatePolish, modelTimeLimitMs } from "./mock-text";
 import { createMockUpdates, type MockUpdateOutcome } from "./mock-updates";
 
@@ -1053,7 +1054,8 @@ export function createMockBackend(): Backend {
               state.settings.cleanupLevel,
               group.style,
               group.groupType,
-              group.useProjectNames ? MOCK_PROJECT_FILES : []
+              group.useProjectNames ? MOCK_PROJECT_FILES : [],
+              MOCK_SKILL_NAMES
             )
           : final;
       const text =

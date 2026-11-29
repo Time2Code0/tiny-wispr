@@ -11,7 +11,7 @@ use super::words::{Kind, tokenize};
 const MAX_WORDS: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Unit {
+pub(super) enum Unit {
     Word(String),
     Code(String),
     Space(String),
@@ -19,7 +19,7 @@ enum Unit {
 }
 
 impl Unit {
-    fn text(&self) -> &str {
+    pub(super) fn text(&self) -> &str {
         match self {
             Unit::Word(t) | Unit::Code(t) | Unit::Space(t) | Unit::Other(t) => t,
         }
@@ -34,7 +34,7 @@ impl Unit {
     }
 }
 
-fn units(pieces: Vec<Piece>) -> Vec<Unit> {
+pub(super) fn units(pieces: Vec<Piece>) -> Vec<Unit> {
     let mut units = Vec::new();
     for piece in pieces {
         match piece {
@@ -165,14 +165,14 @@ pub fn project_vocabulary(paths: &[String], max: usize) -> Vec<String> {
     names
 }
 
-/// A run of units that names a file.
-struct Span {
+/// A run of units that names a file or skill.
+pub(super) struct Span {
     /// The first unit replaced, an "at" included.
-    start: usize,
-    end: usize,
-    words: usize,
-    text: String,
-    distance: usize,
+    pub start: usize,
+    pub end: usize,
+    pub words: usize,
+    pub text: String,
+    pub distance: usize,
 }
 
 /// Spoken file names in `coded` spelled as in the Project, as code. Returns
@@ -229,6 +229,19 @@ pub(crate) fn name_files(coded: Coded, paths: &[String]) -> (Coded, u32) {
             end += 1;
         }
     }
+    let (pieces, named) = replace(&units, spans);
+    (
+        Coded {
+            pieces,
+            count: coded.count,
+        },
+        named,
+    )
+}
+
+/// `units` with the best of `spans` that don't overlap as code. Returns how
+/// many changed what was said.
+pub(super) fn replace(units: &[Unit], mut spans: Vec<Span>) -> (Vec<Piece>, u32) {
     // The closest matches first, then the longest.
     spans.sort_by_key(|s| (s.distance, std::cmp::Reverse(s.words), s.start));
     let mut taken = vec![false; units.len()];
@@ -273,13 +286,7 @@ pub(crate) fn name_files(coded: Coded, paths: &[String]) -> (Coded, u32) {
     if !text.is_empty() {
         pieces.push(Piece::Text(text));
     }
-    (
-        Coded {
-            pieces,
-            count: coded.count,
-        },
-        named,
-    )
+    (pieces, named)
 }
 
 #[cfg(test)]
@@ -310,6 +317,7 @@ mod tests {
             dictionary: &[],
             snippets: &[],
             project_files: files,
+            skill_names: &[],
         }
     }
 

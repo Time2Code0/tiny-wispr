@@ -16,6 +16,7 @@ Two rules from the crate's docs:
 | Frontmost app | NSWorkspace | Foreground window exe | `_NET_ACTIVE_WINDOW`, `WM_CLASS` | `None` |
 | Focused field | Accessibility (only when already granted) | UI Automation | AT-SPI | Unknown |
 | Project | libproc working directories, editor `storage.json`, window title (Accessibility, only when granted) | `None` | `None` | `None` |
+| Skill names | Folder and file names, `SKILL.md` front matter, installed plugin list | Same | Same | Same |
 | Permissions | Microphone, Accessibility, Input Monitoring | None (microphone toggle in settings) | None | None |
 | Launch at login | `SMAppService.mainApp` (needs a bundled `.app`) | `Run` registry key | XDG autostart entry | same |
 
@@ -97,6 +98,10 @@ It never prompts and is never stored. The dictation runtime reads it once per Di
 "No" is reported only where typing clearly can't land, so an app that describes its fields oddly still gets the paste. macOS checks `AXIsProcessTrusted()` first and answers unknown without the grant, which never shows the system dialog. Apps that don't implement the accessibility APIs (some Electron apps until a screen reader turns them on, games, many terminals on Windows) answer unknown or give no text.
 
 Not exercised live yet: the readers were tested through their pure parts and the runtime's stand-in. Windows and Linux are checked by `cargo clippy --target`.
+
+## Skill names (`skills.rs`)
+
+`skills::folders(home, project, extra)` lists the folders, in order: the Project's `.claude/skills` and `.claude/commands`, the extra folders from Settings, `~/.claude/skills`, `~/.claude/commands`, `~/.agents/skills`, then `skills` and `commands` under each `installPath` in `~/.claude/plugins/installed_plugins.json` (both the old one-object and the new per-scope-array entries). Marketplace folders are never walked, so plugins that aren't installed are left out. `skills::names_in(folders)` reads one level of each folder: a folder is a skill (named by the `name:` in its `SKILL.md` front matter when there is one, reading at most 4 KiB), a `.md` file is a command; hidden entries are skipped, each name is kept once, at most `MAX_SKILLS` (2,000). `skills::Skills` caches per (Project, extra folders) and reads on its own thread, like `Projects`: fresh for 30 seconds, and until a Project's names are read it answers with the names without the Project. The runtime asks at capture start and before transcription (`Desktop::skill_names`); the Project comes from `Projects::root`, only when the group uses Project names.
 
 ## Project (`project.rs`)
 

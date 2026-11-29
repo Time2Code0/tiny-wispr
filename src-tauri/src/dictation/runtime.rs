@@ -233,6 +233,7 @@ impl Runtime {
                 let app = self.deps.desktop.frontmost_app();
                 let group = pipeline::group_of(&settings, app.as_ref());
                 let _ = pipeline::project_files(&self.deps, &settings, app.as_ref(), &group);
+                let _ = pipeline::skill_names(&self.deps, &settings, app.as_ref(), &group);
                 // Load the model while the user speaks.
                 let transcribers = Arc::clone(&self.deps.transcribers);
                 let (hold, released) = channel();

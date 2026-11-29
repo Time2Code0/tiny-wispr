@@ -2,6 +2,7 @@ import type { CleanupLevel, GroupType, WritingStyle } from "./types";
 
 import { finishDeveloper, formatDeveloper } from "./mock-developer";
 import { nameProjectFiles } from "./mock-project";
+import { nameSkills } from "./mock-skills";
 
 const WHITESPACE = /\s+/g;
 const TERMINAL = /[.!?…]$/;
@@ -20,21 +21,25 @@ export function modelTimeLimitMs(words: number): number {
  * A rough stand-in for the rule-based pipeline behind `test_polish`: it
  * capitalises and sets the final punctuation by style, so the Style page's
  * example changes in the browser, and applies the Developer rules and
- * the Project's file names in Developer groups. The app does much more.
+ * the Project's file names and skill names in Developer groups. The app does much more.
  */
 export function approximatePolish(
   text: string,
   level: CleanupLevel,
   style: WritingStyle,
   groupType: GroupType,
-  projectFiles: readonly string[] = []
+  projectFiles: readonly string[] = [],
+  skillNames: readonly string[] = []
 ): string {
   if (groupType !== "developer" || level === "none") {
     return styled(text, level, style, groupType);
   }
-  const coded = nameProjectFiles(
-    formatDeveloper(text.replace(WHITESPACE, " ").trim()),
-    projectFiles
+  const coded = nameSkills(
+    nameProjectFiles(
+      formatDeveloper(text.replace(WHITESPACE, " ").trim()),
+      projectFiles
+    ),
+    skillNames
   );
   return finishDeveloper(styled(coded, level, style, groupType));
 }

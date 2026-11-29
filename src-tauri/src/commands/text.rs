@@ -97,6 +97,7 @@ pub fn test_polish(
         dictionary: &dictionary,
         snippets: &snippets,
         project_files: &[],
+        skill_names: &[],
     };
     StyleExample {
         text: pipeline::run(&text, &ctx),
