@@ -625,7 +625,9 @@ function restoreGroupsAndApps(changes: AppGroupChanges): AppGroupChanges {
   return {
     ...changes,
     apps: Object.fromEntries(
-      Object.entries(changes.apps).filter(([key]) => !builtInApp(key))
+      Object.entries(changes.apps).filter(
+        ([key, placed]) => !(builtInApp(key) && builtInGroup(placed.group))
+      )
     ),
     ...(changes.custom ? { custom } : {}),
     groups: Object.fromEntries(

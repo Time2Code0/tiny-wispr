@@ -229,9 +229,9 @@ function RestoreGroups({ onRestore }: { onRestore: () => Promise<void> }) {
         <AlertDialogHeader>
           <AlertDialogTitle>Restore default groups?</AlertDialogTitle>
           <AlertDialogDescription>
-            Built-in groups come back with their default names and settings, and
-            every app Tiny Wispr knows goes back to its default group. Your own
-            groups stay, with any other apps you added.
+            Built-in groups come back with their original names and settings,
+            and apps you moved between them go back where they started. Your own
+            groups stay, with every app you put in them.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

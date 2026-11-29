@@ -141,7 +141,7 @@ describe("mock custom app groups", () => {
       "Email 2",
       "Other",
     ]);
-    expect(groupOf(MAIL, changes)).toBe("email");
+    expect(groupOf(MAIL, changes)).toBe("group-1");
     expect(groupOf(NOTES, changes)).toBe("group-1");
   });
 

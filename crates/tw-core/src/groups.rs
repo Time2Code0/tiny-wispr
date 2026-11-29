@@ -573,13 +573,16 @@ impl AppGroupChanges {
     }
 
     /// "Restore default groups": brings back deleted built-in groups, drops
-    /// the changes to built-in groups and built-in apps, and keeps the
-    /// user's own groups and the apps they placed themselves. A created
-    /// group named like a built-in one gets a number after its name.
+    /// the changes to built-in groups and moves of built-in apps between
+    /// built-in groups, and keeps the user's own groups and every app they
+    /// placed in one of them. A created group named like a built-in one
+    /// gets a number after its name.
     pub fn restore_defaults(&mut self) {
         self.groups.retain(|id, _| built_in_group(id).is_none());
         self.write_in.retain(|id, _| built_in_group(id).is_none());
-        self.apps.retain(|key, _| built_in_app(key).is_none());
+        self.apps.retain(|key, placed| {
+            built_in_app(key).is_none() || built_in_group(&placed.group).is_none()
+        });
         for i in 0..self.custom.len() {
             let name = self.custom[i].name.clone();
             let taken = |changes: &Self, candidate: &str| {
@@ -1536,7 +1539,7 @@ mod custom_group_tests {
                 "Other"
             ]
         );
-        assert_eq!(group_of("com.apple.mail", "Mail", &changes), EMAIL_ID);
+        assert_eq!(group_of("com.apple.mail", "Mail", &changes), mine);
         assert_eq!(group_of("com.apple.notes", "Notes", &changes), mine);
         assert_eq!(groups[4].style, WritingStyle::Casual);
     }
