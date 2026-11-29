@@ -70,6 +70,12 @@ pub fn set_instructions(
     Ok(state.data.instructions.write(&scope, &text)?)
 }
 
+/// The ids of the apps that have App instructions.
+#[tauri::command]
+pub fn list_app_instructions(state: State<'_, AppState>) -> Vec<String> {
+    state.data.instructions.app_ids()
+}
+
 #[tauri::command]
 pub fn list_snippets(state: State<'_, AppState>) -> Vec<Snippet> {
     state.data.snippets.get()

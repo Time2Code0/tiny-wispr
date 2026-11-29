@@ -65,3 +65,42 @@ describe("createInstructionsFiles", () => {
     expect(read.truncated).toBe(true);
   });
 });
+
+describe("instruction layers", () => {
+  it("reads yours, the group's and the app's, the app's wherever it is", () => {
+    const files = createInstructionsFiles();
+    files.write({ kind: "user" }, "British spelling.");
+    files.write({ id: "email", kind: "group" }, "Keep it short.");
+    files.write({ id: "work-messages", kind: "group" }, "No greetings.");
+    files.write({ id: "com.apple.mail", kind: "app" }, "Sign off with Cheers.");
+    expect(files.layers("email", "com.apple.mail")).toEqual({
+      app: "Sign off with Cheers.",
+      group: "Keep it short.",
+      user: "British spelling.",
+    });
+    expect(files.layers("work-messages", "com.apple.mail")).toEqual({
+      app: "Sign off with Cheers.",
+      group: "No greetings.",
+      user: "British spelling.",
+    });
+    expect(files.layers("email", null).app).toBe("");
+  });
+
+  it("lists the apps that have instructions", () => {
+    const files = createInstructionsFiles();
+    expect(files.appIds()).toEqual([]);
+    files.write({ id: "visual studio code", kind: "app" }, "Short.");
+    files.write({ id: "com.apple.mail", kind: "app" }, "Short.");
+    files.edit({ id: "notes", kind: "app" }, " ");
+    files.write({ id: "email", kind: "group" }, "Short.");
+    expect(files.appIds()).toEqual(["com.apple.mail", "visual studio code"]);
+  });
+
+  it("removes a group's file", () => {
+    const files = createInstructionsFiles();
+    const group = { id: "drafts", kind: "group" } as const;
+    files.write(group, "Write in full sentences.");
+    files.remove(group);
+    expect(files.read(group).text).toBe("");
+  });
+});

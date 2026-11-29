@@ -367,6 +367,29 @@ export function groupForApp(
   return groupById(group ?? OTHER_GROUP_ID, changes);
 }
 
+/** Mirrors `app_id`: the id an app's App instructions are kept under, the
+ * one its group lists it by. */
+export function appId(
+  id: string | null,
+  name: string,
+  changes: AppGroupChanges
+): string | null {
+  const known = (raw: string) => {
+    const key = appKey(raw);
+    const app = builtInApp(key);
+    if (app) {
+      return app.ids[0] ?? key;
+    }
+    return key && changes.apps[key] ? key : undefined;
+  };
+  const idKey = id === null ? "" : appKey(id);
+  return (
+    (idKey ? known(idKey) : undefined) ??
+    known(name) ??
+    (idKey || appKey(name) || null)
+  );
+}
+
 const findGroup = (id: string) => {
   const group = BUILT_IN_GROUPS.find((g) => g.id === id);
   if (!group) {

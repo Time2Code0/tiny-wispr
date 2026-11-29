@@ -56,6 +56,24 @@ impl InstructionsFiles {
         }
     }
 
+    /// The ids of the apps that have App instructions, sorted.
+    pub fn app_ids(&self) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(self.dir.join("apps")) else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let name = entry.file_name();
+                let id = instructions::app_id_from_file_stem(name.to_str()?.strip_suffix(".md")?)?;
+                let text = self.read(&InstructionsScope::App { id: id.clone() }).text;
+                (!text.trim().is_empty()).then_some(id)
+            })
+            .collect();
+        ids.sort();
+        ids
+    }
+
     /// The layers for one Dictation into an app of group `group_id`. The app
     /// layer is found by the app's own id, so it follows the app to any
     /// group.
@@ -185,5 +203,23 @@ mod tests {
         assert!(!dir.join("groups/drafts.md").exists());
         assert_eq!(files.layers("drafts", None).group, "");
         files.remove(&group).unwrap();
+    }
+
+    #[test]
+    fn the_apps_with_instructions_are_listed_by_id() {
+        let dir = temp_dir("instructions-apps");
+        let files = InstructionsFiles::new(dir.clone());
+        assert!(files.app_ids().is_empty());
+        for id in ["com.apple.mail", "visual studio code"] {
+            files
+                .write(&InstructionsScope::App { id: id.into() }, "Short.")
+                .unwrap();
+        }
+        fs::write(dir.join("apps/empty.md"), " \n").unwrap();
+        fs::write(dir.join("apps/notes.txt"), "Not a layer.").unwrap();
+        assert_eq!(
+            files.app_ids(),
+            vec!["com.apple.mail", "visual studio code"]
+        );
     }
 }

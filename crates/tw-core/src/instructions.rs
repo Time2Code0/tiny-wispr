@@ -47,6 +47,25 @@ fn encode(id: &str) -> String {
     out
 }
 
+/// The app id of an App instructions file named `<stem>.md`, or `None` when
+/// the name isn't one [`InstructionsScope::file_name`] makes.
+pub fn app_id_from_file_stem(stem: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(stem.len());
+    let mut rest = stem.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == b'%' {
+            let hex = tail.get(..2)?;
+            let hex = std::str::from_utf8(hex).ok()?;
+            bytes.push(u8::from_str_radix(hex, 16).ok()?);
+            rest = &tail[2..];
+        } else {
+            bytes.push(byte);
+            rest = tail;
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
 /// One layer's text as Polish uses it.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,5 +190,27 @@ mod tests {
         assert_eq!(json, r#"{"kind":"group","id":"g"}"#);
         let user: InstructionsScope = serde_json::from_str(r#"{"kind":"user"}"#).unwrap();
         assert_eq!(user, InstructionsScope::User);
+    }
+
+    #[test]
+    fn an_app_file_name_gives_back_its_id() {
+        for id in [
+            "com.apple.mail",
+            "../user",
+            r"C:\Apps\x.exe",
+            "visual studio code",
+            "日本",
+        ] {
+            let scope = InstructionsScope::App { id: id.into() };
+            let name = scope.file_name();
+            let stem = name
+                .strip_prefix("apps/")
+                .and_then(|n| n.strip_suffix(".md"))
+                .unwrap();
+            assert_eq!(app_id_from_file_stem(stem).as_deref(), Some(id), "{name}");
+        }
+        assert_eq!(app_id_from_file_stem("bad%2"), None);
+        assert_eq!(app_id_from_file_stem("bad%zz"), None);
+        assert_eq!(app_id_from_file_stem("%FF"), None);
     }
 }
