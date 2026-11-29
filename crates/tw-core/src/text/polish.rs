@@ -144,7 +144,7 @@ struct Example {
 const EXAMPLES: &[Example] = &[
     Example {
         lang: "en",
-        input: "So like, we should meet at 2, actually let's do 3 at the cafe, you know, the one on Main Street.",
+        input: MEET_EN,
         light: "We should meet at 3 at the cafe, the one on Main Street.",
         medium: "Let's meet at 3 at the cafe on Main Street.",
     },
@@ -181,6 +181,56 @@ const PLACEHOLDER_EXAMPLE: Example = Example {
     light: "You can book a time with me here [[1]], or just call me.",
     medium: "Book a time with me here [[1]] or call me.",
 };
+
+const MEET_EN: &str = "So like, we should meet at 2, actually let's do 3 at the cafe, you know, the one on Main Street.";
+
+/// Shown only in a group that writes in a chosen language: the first
+/// example translated, answered in `lang`, so the model sees a cleanup and
+/// a translation in one.
+const TRANSLATION_EXAMPLES: &[Example] = &[
+    Example {
+        lang: "en",
+        input: "Also, wir sollten uns um 2, nee, eigentlich um 3 im Café treffen, du weißt schon, dem an der Main Street.",
+        light: "We should meet at 3 at the cafe, the one on Main Street.",
+        medium: "Let's meet at 3 at the cafe on Main Street.",
+    },
+    Example {
+        lang: "de",
+        input: MEET_EN,
+        light: "Wir sollten uns um 3 im Café treffen, dem an der Main Street.",
+        medium: "Treffen wir uns um 3 im Café an der Main Street.",
+    },
+    Example {
+        lang: "es",
+        input: MEET_EN,
+        light: "Deberíamos vernos a las 3 en el café, el de Main Street.",
+        medium: "Veámonos a las 3 en el café de Main Street.",
+    },
+    Example {
+        lang: "fr",
+        input: MEET_EN,
+        light: "On devrait se retrouver à 3 heures au café, celui de Main Street.",
+        medium: "Retrouvons-nous à 3 heures au café de Main Street.",
+    },
+    Example {
+        lang: "it",
+        input: MEET_EN,
+        light: "Dovremmo vederci alle 3 al bar, quello in Main Street.",
+        medium: "Vediamoci alle 3 al bar in Main Street.",
+    },
+    Example {
+        lang: "pt",
+        input: MEET_EN,
+        light: "Deveríamos nos encontrar às 3 no café, aquele na Main Street.",
+        medium: "Vamos nos encontrar às 3 no café da Main Street.",
+    },
+    Example {
+        lang: "nl",
+        input: MEET_EN,
+        light: "We zouden om 3 uur moeten afspreken in het café, dat aan Main Street.",
+        medium: "Laten we om 3 uur afspreken in het café aan Main Street.",
+    },
+];
 
 pub(super) fn style_rule(style: WritingStyle, group_type: GroupType) -> String {
     let rule = match style {
@@ -248,7 +298,8 @@ pub fn build_prompt(req: &PolishRequest) -> ChatPrompt {
     let mut system = SYSTEM_INTRO.to_owned();
     match write_in {
         Some(name) => system.push_str(&format!(
-            " Reply in {name}: when the transcript is in another language, translate it into {name}."
+            " Reply in {name}: when the transcript is in another language, clean it up as the rules say, then \
+translate it into {name}."
         )),
         None => system.push_str(SPOKEN_LANGUAGE),
     }
@@ -301,9 +352,15 @@ pub fn build_prompt(req: &PolishRequest) -> ChatPrompt {
     }
 
     let placeholder_example = (!req.placeholders.is_empty()).then_some(&PLACEHOLDER_EXAMPLE);
+    let translations = if req.write_in.is_some() {
+        TRANSLATION_EXAMPLES
+    } else {
+        &[]
+    };
     let examples = EXAMPLES
         .iter()
         .chain(placeholder_example)
+        .chain(translations)
         // An example answered in another language would teach the model not
         // to translate.
         .filter(|e| req.write_in.as_deref().is_none_or(|code| code == e.lang))
@@ -485,8 +542,8 @@ pub enum RejectReason {
     Placeholder,
     #[error("the output answers the question instead of keeping it")]
     Answered,
-    #[error("the output has numbers that weren't said")]
-    NewNumbers,
+    #[error("the output lost a Dictionary word that was said")]
+    LostWord,
 }
 
 /// Checks the model's sanitised answer to `req` for the part `input`; the
@@ -501,18 +558,18 @@ pub fn check_answer(input: &str, output: &str, req: &PolishRequest) -> Result<()
             | RejectReason::NewWords(_)
             | RejectReason::TooShort
             | RejectReason::TooLong,
-        ) if req.write_in.is_some() => is_acceptable_translation(input, output, req.level),
+        ) if req.write_in.is_some() => is_acceptable_translation(input, output, req),
         checked => checked,
     }?;
     check_placeholders(&req.placeholders, output)
 }
 
 /// What can be checked across languages: the length, a question staying a
-/// question, and no numbers that weren't said.
+/// question, and Dictionary words staying as said.
 fn is_acceptable_translation(
     input: &str,
     output: &str,
-    level: CleanupLevel,
+    req: &PolishRequest,
 ) -> Result<(), RejectReason> {
     let output = output.trim();
     if output.is_empty() {
@@ -522,7 +579,7 @@ fn is_acceptable_translation(
     if out_units > in_units * 1.5 + 8.0 {
         return Err(RejectReason::TooLong);
     }
-    let min_ratio = if level == CleanupLevel::Medium {
+    let min_ratio = if req.level == CleanupLevel::Medium {
         0.2
     } else {
         0.3
@@ -533,16 +590,18 @@ fn is_acceptable_translation(
     if input.contains('?') && !output.contains(['?', '？', '¿', '؟']) {
         return Err(RejectReason::Answered);
     }
-    let said: HashSet<&str> = numbers(input).collect();
-    if numbers(output).any(|n| !said.contains(n)) {
-        return Err(RejectReason::NewNumbers);
+    let (said, written) = (word_list(&input.to_lowercase()), output.to_lowercase());
+    let lost = req.vocabulary.iter().any(|entry| {
+        let entry = entry.to_lowercase();
+        let words = word_list(&entry);
+        !words.is_empty()
+            && said.windows(words.len()).any(|w| w == words.as_slice())
+            && !written.contains(&entry)
+    });
+    if lost {
+        return Err(RejectReason::LostWord);
     }
     Ok(())
-}
-
-fn numbers(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !c.is_ascii_digit())
-        .filter(|n| !n.is_empty())
 }
 
 /// About one per word, in any script: words between spaces count one, and
@@ -813,11 +872,16 @@ mod tests {
                 .iter()
                 .map(|e| e.assistant.as_str())
                 .collect();
-            assert_eq!(answers.len(), 3, "{answers:?}");
+            assert_eq!(answers.len(), 4, "{answers:?}");
             assert!(
                 answers
                     .iter()
                     .all(|a| !a.contains("Projekt") && !a.contains("viaje"))
+            );
+            assert!(
+                prompt.examples[3]
+                    .user
+                    .contains("Also, wir sollten uns um 2")
             );
         }
 
@@ -832,10 +896,15 @@ mod tests {
             .collect();
         assert_eq!(
             answers,
-            ["Ich glaube, wir sollten übermorgen mit dem Projekt anfangen."]
+            [
+                "Ich glaube, wir sollten übermorgen mit dem Projekt anfangen.",
+                "Wir sollten uns um 3 im Café treffen, dem an der Main Street."
+            ]
         );
 
         req.write_in = Some("fr".into());
+        assert_eq!(build_prompt(&req).examples.len(), 1);
+        req.write_in = Some("fi".into());
         assert!(build_prompt(&req).examples.is_empty());
     }
 
@@ -1188,14 +1257,24 @@ mod tests {
             ),
             Ok(())
         );
-        let meet = "Wir treffen uns morgen um 3 im Café am Marktplatz.";
+        let meet = "Wir treffen uns morgen mit Shivaani im Café am Marktplatz.";
+        let mut named = en(meet);
+        named.vocabulary = vec!["Shivaani".into(), "Kubernetes".into()];
         assert_eq!(
             check_answer(
                 meet,
-                "We'll meet tomorrow at 4 at the cafe on the market square.",
-                &en(meet)
+                "We'll meet Shivani tomorrow at the cafe on the market square.",
+                &named
             ),
-            Err(RejectReason::NewNumbers)
+            Err(RejectReason::LostWord)
+        );
+        assert_eq!(
+            check_answer(
+                meet,
+                "We'll meet Shivaani tomorrow at the cafe on the market square.",
+                &named
+            ),
+            Ok(())
         );
         assert_eq!(
             check_answer(
