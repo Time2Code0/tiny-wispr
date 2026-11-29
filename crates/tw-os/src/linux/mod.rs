@@ -6,6 +6,17 @@ pub(crate) mod focus;
 pub(crate) mod insert;
 pub(crate) mod keys;
 
+pub(crate) mod project {
+    use std::path::PathBuf;
+
+    use crate::AppInfo;
+
+    /// Not read here yet: there is no Project.
+    pub(crate) fn find(_app: &AppInfo) -> Option<PathBuf> {
+        None
+    }
+}
+
 use x11rb::connection::Connection;
 use x11rb::rust_connection::RustConnection;
 
