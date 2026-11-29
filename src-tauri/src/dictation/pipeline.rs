@@ -109,6 +109,10 @@ pub fn transcribe_options(settings: &Settings, vocabulary: &[String]) -> Transcr
 /// cursor. A part the model fails on, or doesn't answer before
 /// `skip` is set, gets the Style rules instead. Returns the text and the
 /// number of fixes made.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is one input to the Polish request; tickets keep adding them"
+)]
 pub fn format(
     polisher: &dyn Polisher,
     settings: &Settings,
