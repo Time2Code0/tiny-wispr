@@ -39,24 +39,36 @@ impl InstructionsFiles {
 
     /// Saves the layer, cut at the limit. Empty text removes the file.
     pub fn write(&self, scope: &InstructionsScope, text: &str) -> io::Result<InstructionsText> {
-        let path = self.path(scope);
         let limited = instructions::limit(text);
         if limited.text.trim().is_empty() {
-            match fs::remove_file(&path) {
-                Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
-                _ => return Ok(InstructionsText::default()),
-            }
+            self.remove(scope)?;
+            return Ok(InstructionsText::default());
         }
-        write_atomic(&path, limited.text.as_bytes())?;
+        write_atomic(&self.path(scope), limited.text.as_bytes())?;
         Ok(limited)
     }
 
-    /// The layers for one Dictation. Only Your instructions so far; the
-    /// group and app layers come with their editors.
-    pub fn layers(&self) -> InstructionLayers {
+    /// Removes the layer's file, as when its group is deleted.
+    pub fn remove(&self, scope: &InstructionsScope) -> io::Result<()> {
+        match fs::remove_file(self.path(scope)) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        }
+    }
+
+    /// The layers for one Dictation into an app of group `group_id`. The app
+    /// layer is found by the app's own id, so it follows the app to any
+    /// group.
+    pub fn layers(&self, group_id: &str, app_id: Option<&str>) -> InstructionLayers {
+        let read = |scope: InstructionsScope| self.read(&scope).text;
         InstructionLayers {
-            user: self.read(&InstructionsScope::User).text,
-            ..InstructionLayers::default()
+            user: read(InstructionsScope::User),
+            group: read(InstructionsScope::Group {
+                id: group_id.to_owned(),
+            }),
+            app: app_id
+                .map(|id| read(InstructionsScope::App { id: id.to_owned() }))
+                .unwrap_or_default(),
         }
     }
 }
@@ -73,7 +85,7 @@ mod tests {
             files.read(&InstructionsScope::User),
             InstructionsText::default()
         );
-        assert_eq!(files.layers(), InstructionLayers::default());
+        assert_eq!(files.layers("other", None), InstructionLayers::default());
     }
 
     #[test]
@@ -87,14 +99,14 @@ mod tests {
             fs::read_to_string(dir.join("user.md")).unwrap(),
             "- British spelling\n"
         );
-        assert_eq!(files.layers().user, "- British spelling\n");
+        assert_eq!(files.layers("other", None).user, "- British spelling\n");
 
         fs::write(dir.join("user.md"), "Never use em dashes.").unwrap();
-        assert_eq!(files.layers().user, "Never use em dashes.");
+        assert_eq!(files.layers("other", None).user, "Never use em dashes.");
 
         files.write(&InstructionsScope::User, "  ").unwrap();
         assert!(!dir.join("user.md").exists());
-        assert_eq!(files.layers().user, "");
+        assert_eq!(files.layers("other", None).user, "");
     }
 
     #[test]
@@ -106,7 +118,7 @@ mod tests {
         let read = files.read(&InstructionsScope::User);
         assert_eq!(read.text.len(), 1000);
         assert!(read.truncated);
-        assert_eq!(files.layers().user.len(), 1000);
+        assert_eq!(files.layers("other", None).user.len(), 1000);
 
         let written = files
             .write(&InstructionsScope::User, &"b".repeat(1001))
@@ -126,5 +138,52 @@ mod tests {
         assert!(dir.join("apps/com.apple.mail.md").is_file());
         assert_eq!(files.read(&app).text, "Sign off with Cheers.");
         assert_eq!(files.read(&InstructionsScope::User).text, "");
+    }
+
+    #[test]
+    fn a_dictation_reads_the_users_its_groups_and_its_apps_layers() {
+        let files = InstructionsFiles::new(temp_dir("instructions-layers"));
+        let group = |id: &str| InstructionsScope::Group { id: id.into() };
+        let app = InstructionsScope::App {
+            id: "com.apple.mail".into(),
+        };
+        files
+            .write(&InstructionsScope::User, "British spelling.")
+            .unwrap();
+        files.write(&group("email"), "Keep it short.").unwrap();
+        files
+            .write(&group("work-messages"), "No greetings.")
+            .unwrap();
+        files.write(&app, "Sign off with Cheers.").unwrap();
+
+        let in_email = files.layers("email", Some("com.apple.mail"));
+        assert_eq!(
+            in_email,
+            InstructionLayers {
+                user: "British spelling.".into(),
+                group: "Keep it short.".into(),
+                app: "Sign off with Cheers.".into(),
+            }
+        );
+        let moved = files.layers("work-messages", Some("com.apple.mail"));
+        assert_eq!(moved.group, "No greetings.");
+        assert_eq!(moved.app, "Sign off with Cheers.");
+        let other_app = files.layers("email", Some("com.apple.notes"));
+        assert_eq!(other_app.app, "");
+        assert_eq!(files.layers("email", None).app, "");
+    }
+
+    #[test]
+    fn removing_a_layer_deletes_its_file() {
+        let dir = temp_dir("instructions-remove");
+        let files = InstructionsFiles::new(dir.clone());
+        let group = InstructionsScope::Group {
+            id: "drafts".into(),
+        };
+        files.write(&group, "Write in full sentences.").unwrap();
+        files.remove(&group).unwrap();
+        assert!(!dir.join("groups/drafts.md").exists());
+        assert_eq!(files.layers("drafts", None).group, "");
+        files.remove(&group).unwrap();
     }
 }

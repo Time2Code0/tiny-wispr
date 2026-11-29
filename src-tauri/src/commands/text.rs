@@ -36,11 +36,27 @@ pub fn delete_dictionary_entry(state: State<'_, AppState>, id: String) -> Comman
         .try_update(|entries| remove_by(entries, |e| e.id == id))
 }
 
+/// App instructions are kept under the id the app's group lists it by, so
+/// any of an app's ids finds the same file.
+fn stored_scope(state: &AppState, scope: InstructionsScope) -> CommandResult<InstructionsScope> {
+    match scope {
+        InstructionsScope::App { id } => {
+            groups::app_id(Some(&id), "", &state.data.settings.get().app_groups)
+                .map(|id| InstructionsScope::App { id })
+                .ok_or_else(|| CommandError::invalid("Choose an app"))
+        }
+        other => Ok(other),
+    }
+}
+
 /// One Instructions layer, cut at the limit; `truncated` when the file is
 /// longer.
 #[tauri::command]
-pub fn get_instructions(state: State<'_, AppState>, scope: InstructionsScope) -> InstructionsText {
-    state.data.instructions.read(&scope)
+pub fn get_instructions(
+    state: State<'_, AppState>,
+    scope: InstructionsScope,
+) -> CommandResult<InstructionsText> {
+    Ok(state.data.instructions.read(&stored_scope(&state, scope)?))
 }
 
 /// Saves one Instructions layer, cut at the limit, and returns what was saved.
@@ -50,6 +66,7 @@ pub fn set_instructions(
     scope: InstructionsScope,
     text: String,
 ) -> CommandResult<InstructionsText> {
+    let scope = stored_scope(&state, scope)?;
     Ok(state.data.instructions.write(&scope, &text)?)
 }
 

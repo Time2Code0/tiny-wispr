@@ -74,7 +74,7 @@ pub fn process(
         &raw,
         PolishContext {
             vocabulary,
-            instructions: deps.data.instructions.layers(),
+            instructions: instruction_layers(deps, &settings, app.as_ref(), &group),
             cursor_context: field.around.as_ref().and_then(CursorContext::for_polish),
         },
         polish_started,
@@ -140,6 +140,18 @@ pub fn group_of(settings: &Settings, app: Option<&AppInfo>) -> AppGroup {
         || groups::group_by_id(groups::OTHER_GROUP_ID, &settings.app_groups),
         |app| groups::group_for_app(app.id.as_deref(), &app.name, &settings.app_groups),
     )
+}
+
+/// The Instructions for a Dictation into `app`, which is in `group`.
+pub fn instruction_layers(
+    deps: &Deps,
+    settings: &Settings,
+    app: Option<&AppInfo>,
+    group: &AppGroup,
+) -> InstructionLayers {
+    let app_id =
+        app.and_then(|app| groups::app_id(app.id.as_deref(), &app.name, &settings.app_groups));
+    deps.data.instructions.layers(&group.id, app_id.as_deref())
 }
 
 fn developer_rules(settings: &Settings, group: &AppGroup) -> bool {
