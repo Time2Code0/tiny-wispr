@@ -56,12 +56,12 @@ Tiny Wispr looks at the app you were in when you finished speaking, finds its **
 | Personal messages | Messages | Messages, WhatsApp, Telegram, Signal, Discord and similar |
 | Work messages | Messages | Slack, Teams, Zoom, Mattermost and similar |
 | Email | Email | Mail, Outlook, Spark, Superhuman and similar |
-| Developer tools | Developer | VS Code, Cursor, Zed, Xcode, JetBrains IDEs, Terminal, iTerm2, Ghostty and similar |
+| Developer tools | Developer | VS Code, Cursor, Zed, Xcode, JetBrains IDEs, T3 Code, Claude, ChatGPT, Codex, Terminal, iTerm2, Warp, Ghostty, Windows Terminal, PowerShell and similar |
 | Other | Writing | Every app that isn't in another group: notes, documents, browsers |
 
 An app is found by its id (the macOS bundle id, the Windows exe name or the Linux window class), then by its name. Tiny Wispr uses the group you put the app in yourself, then the group it's in by default, then Other. An app is in one group at a time.
 
-The **group type** decides the built-in rules a group follows. For now only Messages has rules of its own (below); Developer behaves like Writing until its rules arrive in a later version. You can't add, rename or delete groups or change a group's type yet.
+The **group type** decides the built-in rules a group follows: Messages and Email have rules of their own (below), Developer has the rules in [Dictating to developer tools](#dictating-to-developer-tools), and Writing has none. You can't add, rename or delete groups or change a group's type yet.
 
 On the Style page, each group has a card with its group type, its style, a sample sentence and its apps, each with its icon. Every style can be chosen in every group.
 
@@ -84,6 +84,40 @@ Without a language model, or when it fails, fixed rules apply the style:
 | **Casual** | Capitals kept, lighter punctuation. In a Messages group, the final period of a short message is dropped. |
 | **very casual** | No capitals at the start of sentences, no final period. |
 | **Excited!** | More exclamation marks. |
+
+## Dictating to developer tools
+
+In a Developer group (Developer tools by default), spoken symbols and case commands become code, with or without a language model. Everywhere else these words stay words.
+
+| Say | Get | Joins |
+| --- | --- | --- |
+| slash, backslash (or back slash) | `/`, `\` | the words on both sides: "src slash lib" → `src/lib` |
+| dot | `.` | both sides: "index dot ts" → `index.ts` |
+| dash or hyphen, underscore | `-`, `_` | both sides: "user dash id" → `user-id` |
+| equals, pipe, star | `=`, `\|`, `*` | both sides: "foo equals bar" → `foo=bar` |
+| tilde, hash, dollar | `~`, `#`, `$` | the word after: "cd tilde slash dev" → `cd ~/dev`, "issue hash 17" → `issue #17` |
+| at | `@` | the word after, but only at the start or before a path or file name: "at index dot ts" → `@index.ts`; "look at the file" stays as it is |
+| backtick … backtick | `` `…` `` | around the words between: "backtick ls backtick" → `` `ls` `` |
+
+A symbol at the start attaches only to the word after it ("slash help" → `/help`, "dot env" → `.env`). Two dashes, or a dash before a single letter, make a flag: "git push dash dash force" → `git push --force`, "ls dash l" → `ls -l`.
+
+Case commands turn the words after them into one identifier, up to the next punctuation mark, symbol or small linking word (to, and, the, with …):
+
+| Say | Get |
+| --- | --- |
+| camel case user id | `userId` |
+| snake case user id | `user_id` |
+| kebab case user id | `user-id` |
+| pascal case user id | `UserId` |
+| all caps user id | `USER_ID` |
+
+"Rename camel case user id to camel case account id" gives `rename userId to accountId`. A case command with no word after it ("write it in all caps") stays as words.
+
+The text in a Developer group also starts in lowercase (words in your dictionary keep their capitals), has no final period and uses straight quotes, so commands and prompts aren't mangled. With a language model, the code reaches the model as a placeholder it can't change, and the model is told to keep every request and question, since what you dictate into an agent is meant for the agent.
+
+Pasting into a terminal (Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm, Windows Terminal, PowerShell, Command Prompt, GNOME Terminal, Konsole) never ends with a line break, so a dictation never runs a command. Text with a line break or more than 100 characters is always pasted rather than typed, so it arrives as one paste. This holds in whichever group you put the terminal.
+
+At cleanup level None, none of these rules run.
 
 ## Your instructions
 

@@ -48,7 +48,7 @@ By default Whisper detects the language of every dictation. Turn auto-detect off
 How your words get into the app:
 
 - **Paste** (default): puts the text on the clipboard, sends the paste shortcut, then restores your clipboard.
-- **Type it out**: types the text as keystrokes, for apps that block paste. Slower for long text.
+- **Type it out**: types the text as keystrokes, for apps that block paste. Slower for long text. In a terminal, text with a line break or more than 100 characters is pasted anyway (see [Dictating to developer tools](text-and-style.md#dictating-to-developer-tools)).
 
 ## Privacy
 

@@ -21,16 +21,22 @@ samples (16 kHz mono f32)
   │      format_spoken      "comma" → ","
   │      remove_fillers     "um", stutters
   │      apply_dictionary   corrections, then casing
+  │      developer::code    Developer groups: spoken symbols and case commands
+  │                         become code, each piece a placeholder
+  │      (Project file and skill names will be matched here)
   │      snippets           a trigger alone → exactly its expansion, no Polish;
   │                         otherwise each expansion becomes a placeholder
   ├─ Polish, part by part (cleanup ≠ None, a language model active, more than two words)
   ├─ Prepared::finish
-  │      with an answer:    apply_dictionary again → expansions back → whitespace
-  │      without one:       apply_style → expansions back → whitespace
+  │      with an answer:    apply_dictionary again → whitespace
+  │      without one:       apply_style → whitespace
+  │      then:              finish_developer (Developer groups) → expansions and code back
   └─ Transcript { raw, text, app, fixes }
 ```
 
 This is the order decided in [ADR 0001](../adr/0001-language-model-polish-order.md). The model works from the corrected words, can't rewrite a Snippet expansion, and decides the Style itself; the rules keep only what is exact.
+
+The Developer rules sit on both sides of Polish so it can't undo them. Before it, after the dictionary (so a case command or path uses the corrected word), `developer::code` turns spoken symbols and case commands into code, and each piece of code is protected like a Snippet expansion: a private-use character in the text (`CODE_BASE`) and `[[n]]` for the model. After it, `finish_developer` runs on the joined text, with or without an answer: no capital at the start (dictionary proper nouns keep theirs), no final period, straight quotes. It runs on the marked text, so expansions and code are never touched. The prompt's Developer line asks for the same, and its example answers are finished the same way. None of this runs at cleanup None.
 
 `None` is returned when `cancel` was set: the machine has moved on and wants no answer. A cancel flag is checked after transcription and after polish.
 
@@ -75,6 +81,7 @@ Each is a module in `tw-core/src/text/`. They are string functions with long tes
 | `fillers.rs` | Hesitation sounds ("um", "uh", "hmm") and stutters ("the the") | Only function words count as stutters ("that that" can be correct). "er" is a filler only where Whisper marked a pause after it (it is German for "he"). "uh huh" is an answer. |
 | `dictionary.rs` | Corrections and casing from the user's dictionary; the Whisper vocabulary prompt | Whole-word, case-insensitive, longest phrase first, newest entry wins. Possessives follow. |
 | `snippets.rs` | Trigger → expansion | Expansions are swapped for private-use placeholder characters while later steps run, and for `[[n]]` in the text the model sees, so neither the model nor the style and whitespace rules touch them. A dictation that is only a trigger becomes exactly the expansion. |
+| `developer.rs` | Developer groups: spoken symbols (`SYMBOLS`, each infix, prefix or backtick) and case commands (`CASES`) become code; `finish_developer` | "at" becomes `@` only at a sentence start or before code. Two dashes or a dash before one letter are a flag (`--force`, `-l`). A case command takes words until punctuation, a symbol, another command or a word in `CASE_STOP`. Commas Whisper puts around a symbol word go. Code at a sentence start gets its first word lowercased. |
 | `style.rs` | Capitals and final punctuation per `WritingStyle` and `GroupType` | Every Style works with every Group type. URLs, emails, paths and code keep their case. Casual in a Messages group drops the final period only in short messages and not after an abbreviation or an ellipsis. Dictionary words keep their capitals in very casual. |
 | `words.rs` | Tokenising, `count_words` | Shared by all of the above |
 
