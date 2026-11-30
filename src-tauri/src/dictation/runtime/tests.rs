@@ -961,6 +961,7 @@ fn polish_that_runs_out_of_time_pastes_the_text_from_before_it_with_a_notice() {
     let model = SlowPolisher::new(Some("Too late."));
     let mut h = very_casual(text, model.clone());
     polishing(&mut h);
+    h.pump_until("the model to get the first part", |_| model.requests() > 0);
     h.advance(35_199);
     assert_eq!(h.phase(), DictationPhase::Processing);
     assert!(h.inserted().is_empty());
@@ -1572,6 +1573,7 @@ fn a_command_that_runs_out_of_time_changes_nothing() {
     let model = SlowPolisher::new(Some("Too late."));
     let mut h = command_mode(" Make this shorter.", model.clone());
     h.editing();
+    h.pump_until("the model to get the command", |_| model.requests() == 1);
     h.advance(19_999);
     assert_eq!(h.phase(), DictationPhase::Processing);
     h.advance(1);
