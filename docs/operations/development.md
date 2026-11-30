@@ -4,7 +4,7 @@
 
 | Tool | Why |
 | --- | --- |
-| [Rust](https://rustup.rs) 1.95+ with the `clippy` and `rustfmt` components | The workspace is edition 2024, and `pnpm check:rust` runs both |
+| [Rust](https://rustup.rs) | `rust-toolchain.toml` pins the version CI uses, with `clippy` and `rustfmt`, and rustup installs it on the first cargo command. A newer clippy has new lints, so local checks and CI only agree on the pinned one |
 | [pnpm](https://pnpm.io) and Node.js 24 | The frontend. **pnpm only**: don't use npm or yarn |
 | CMake | whisper.cpp and llama.cpp build with it. It must be on `PATH` before **any** cargo command. `brew install cmake` on macOS |
 | Xcode command line tools (macOS) | The compiler, the SDK, `codesign` |

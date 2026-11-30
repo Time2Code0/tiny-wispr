@@ -34,7 +34,7 @@ Tauri v2 app. The Rust workspace and the Vite + React frontend both live at the 
 - `pnpm dev` runs the frontend alone in a browser on port 1420, against the mock backend.
 - `pnpm tauri dev` runs the app.
 - `pnpm check` (Biome via ultracite, then `tsc`), `pnpm fix` to format, `pnpm test` (vitest).
-- `pnpm check:rust` builds the language model worker, then runs `cargo fmt --check`, `clippy -D warnings` and `cargo test` for the workspace. It needs the `clippy` and `rustfmt` toolchain components.
+- `pnpm check:rust` builds the language model worker, then runs `cargo fmt --check`, `clippy -D warnings` and `cargo test` for the workspace. `rust-toolchain.toml` pins the Rust version, with `clippy` and `rustfmt`, so it lints with the same clippy as CI; rustup installs it on first use.
 - `pnpm build:worker` builds `tw-llm-worker` and copies it to `src-tauri/binaries/`, where Tauri picks it up as a sidecar. `pnpm tauri dev` and `pnpm tauri build` do this themselves.
 - `pnpm tauri build --bundles app` builds the release app.
 - `pnpm app:mac` builds the debug app bundle, "Tiny Wispr Dev", and opens it. It signs with a self-signed "Tiny Wispr Development" certificate, which it creates in the login keychain on first run, so macOS keeps the Microphone, Accessibility and Input Monitoring grants across rebuilds. An ad hoc signature changes with every build and loses them.
