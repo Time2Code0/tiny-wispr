@@ -30,9 +30,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its build. A tag's run is never
+# cancelled halfway through publishing.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   preflight:
