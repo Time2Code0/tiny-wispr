@@ -57,8 +57,8 @@ pub(crate) fn exe_file_name(id: &str) -> String {
 /// at 0) takes it from its BGRA `mask` instead, where white is transparent.
 #[cfg(any(target_os = "windows", test))]
 pub(crate) fn rgba_from_bgra(mut pixels: Vec<u8>, mask: &[u8]) -> Vec<u8> {
-    let has_alpha = pixels.chunks_exact(4).any(|px| px[3] != 0);
-    for (i, px) in pixels.chunks_exact_mut(4).enumerate() {
+    let has_alpha = pixels.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
+    for (i, px) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         px.swap(0, 2);
         if !has_alpha {
             let transparent = mask.get(i * 4).is_some_and(|&m| m != 0);
