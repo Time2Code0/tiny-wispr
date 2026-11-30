@@ -98,9 +98,11 @@ jobs:
           done
           exit "$missing"
 
+  # A pull request already runs ci.yml as its own workflow.
   verify:
     name: Verify
     needs: preflight
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/ci.yml
 
   build:
