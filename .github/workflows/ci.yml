@@ -57,6 +57,20 @@ jobs:
       - name: Verify
         run: pnpm verify
 
+      # A native crash in a test (SIGTRAP, SIGSEGV) kills the test binary
+      # without naming the test; the crash report has the stack.
+      - name: Show crash reports
+        if: failure()
+        run: |
+          shopt -s nullglob
+          # ReportCrash writes the report a few seconds after the crash.
+          sleep 10
+          for report in ~/Library/Logs/DiagnosticReports/*.ips; do
+            echo "::group::$report"
+            head -c 60000 "$report"
+            echo "::endgroup::"
+          done
+
       - name: Cache the test voice model
         id: voice-model
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
