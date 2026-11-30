@@ -173,6 +173,9 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-portable
+          # Another ref can't restore a tag's cache, so saving one only
+          # evicts caches that main and pull requests reuse.
+          save-if: ${{ github.ref_type != 'tag' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
