@@ -440,8 +440,13 @@ mod tests {
             title_folder("amelia@mac: ~/dev/app — zsh", Some(&home)),
             Some(app.clone())
         );
-        let absolute = format!("{} — -zsh — 80×24", app.display());
-        assert_eq!(title_folder(&absolute, Some(&home)), Some(app));
+        // Projects are only found on macOS, so titles with a drive letter
+        // aren't parsed.
+        #[cfg(unix)]
+        {
+            let absolute = format!("{} — -zsh — 80×24", app.display());
+            assert_eq!(title_folder(&absolute, Some(&home)), Some(app));
+        }
         assert_eq!(title_folder("app — -zsh — 80×24", Some(&home)), None);
         assert_eq!(title_folder("~/dev/gone", Some(&home)), None);
     }
