@@ -1,22 +1,29 @@
 import type {
+  AppGroupUpdate,
+  AppRef,
   Backend,
   DictationMode,
   DictionaryEntryInput,
   EventName,
   Events,
+  GroupType,
   Hotkey,
   HotkeyAction,
+  InstructionsScope,
   MainRoute,
   ModelKind,
   PermissionKind,
   PillRect,
   SettingsPatch,
   SnippetInput,
-  StyleCategory,
   Unsubscribe,
+  WritingStyle,
 } from "./types";
 
+import { detectPlatform } from "@/lib/hotkey";
+
 import { createMockBackend } from "./mock";
+import { MOCK_APP_FILE } from "./mock-app-sources";
 import { createTauriBackend } from "./tauri";
 
 export type * from "./types";
@@ -90,6 +97,21 @@ export async function pickModelFile(kind: ModelKind): Promise<string | null> {
     ],
     multiple: false,
     title: "Import a model file",
+  });
+}
+/**
+ * Opens the system folder picker for a skill folder; `null` when the person
+ * cancels. The browser mock has no picker and returns a sample folder.
+ */
+export async function pickSkillFolder(): Promise<string | null> {
+  if (!isTauri) {
+    return "/Users/amelia/team-skills";
+  }
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  return open({
+    directory: true,
+    multiple: false,
+    title: "Add a skill folder",
   });
 }
 export const getHardwareInfo = () =>
@@ -168,10 +190,65 @@ export const upsertSnippet = (snippet: SnippetInput) =>
   backend.invoke("upsert_snippet", { snippet });
 export const deleteSnippet = (id: string) =>
   backend.invoke("delete_snippet", { id });
-export const testPolish = (
-  text: string,
-  category: StyleCategory | null = null
-) => backend.invoke("test_polish", { category, text });
+export const testPolish = (text: string, groupId: string | null = null) =>
+  backend.invoke("test_polish", { groupId, text });
+
+// instructions
+export const getInstructions = (scope: InstructionsScope) =>
+  backend.invoke("get_instructions", { scope });
+export const setInstructions = (scope: InstructionsScope, text: string) =>
+  backend.invoke("set_instructions", { scope, text });
+export const listAppInstructions = () =>
+  backend.invoke("list_app_instructions", undefined);
+
+// app groups
+export const listAppGroups = () => backend.invoke("list_app_groups", undefined);
+export const createAppGroup = (
+  name: string,
+  groupType: GroupType,
+  style: WritingStyle
+) => backend.invoke("create_app_group", { groupType, name, style });
+export const deleteAppGroup = (id: string) =>
+  backend.invoke("delete_app_group", { id });
+export const updateAppGroup = (id: string, update: AppGroupUpdate) =>
+  backend.invoke("update_app_group", { id, update });
+export const placeApp = (app: AppRef, groupId: string) =>
+  backend.invoke("place_app", { app, groupId });
+export const restoreDefaultGroups = () =>
+  backend.invoke("restore_default_groups", undefined);
+export const listRecentApps = () =>
+  backend.invoke("list_recent_apps", undefined);
+export const appIcon = (appId: string) => backend.invoke("app_icon", { appId });
+export const listOpenApps = () => backend.invoke("list_open_apps", undefined);
+export const readAppFile = (path: string) =>
+  backend.invoke("read_app_file", { path });
+/**
+ * Opens the system file picker for an app file; `null` when the person
+ * cancels. The browser mock has no picker and returns a sample app.
+ */
+export async function pickAppFile(): Promise<string | null> {
+  if (!isTauri) {
+    return MOCK_APP_FILE;
+  }
+  const platform = detectPlatform();
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  return open({
+    defaultPath: platform === "macos" ? "/Applications" : undefined,
+    directory: false,
+    // Linux apps are `.desktop` entries or executables without an extension.
+    filters:
+      platform === "linux"
+        ? []
+        : [
+            {
+              extensions: [platform === "macos" ? "app" : "exe"],
+              name: "App",
+            },
+          ],
+    multiple: false,
+    title: "Choose an app",
+  });
+}
 
 // app and windows
 export const completeOnboarding = () =>

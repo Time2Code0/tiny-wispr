@@ -82,7 +82,7 @@ export function App() {
   const state = useDictationState();
   const { settings } = useSettings();
   const hiddenForNow = useHiddenUntil(settings?.pillHiddenUntil ?? null);
-  const success = useSuccessBeat(state.phase);
+  const success = useSuccessBeat(state);
   const elapsedMs = useElapsedMs(state);
   const [hovered, setHovered] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -114,8 +114,12 @@ export function App() {
 
   useHitRegions(menuOpen);
 
+  // Esc while polishing skips Polish, and while editing cancels the
+  // command, as the global cancel shortcut does.
+  const escapable =
+    listening || state.stage === "polishing" || state.stage === "editing";
   useEffect(() => {
-    if (!listening) {
+    if (!escapable) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -125,7 +129,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [listening]);
+  }, [escapable]);
 
   useEffect(() => {
     if (view !== "idle" && view !== "hover") {

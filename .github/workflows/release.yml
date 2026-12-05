@@ -9,18 +9,25 @@ name: Release
 #   apps are offered.
 # - `vX.Y.Z-rc.N` (any suffix) may come from any branch and is published as
 #   a prerelease. The updater never offers one on its own.
-# - Running it by hand, or a pull request that changes the build, builds
-#   every platform and keeps the files as workflow artifacts. Nothing is
-#   published.
+# - Running it by hand, or a pull request that changes how a release is
+#   built, builds every platform and keeps the files as workflow
+#   artifacts. Nothing is published.
 
 on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
+  # Only for files that change how a release is built or published. ci.yml
+  # isn't one: on a pull request it runs as its own workflow.
   pull_request:
     paths:
-      - ".github/**"
-      - "scripts/**"
+      - ".github/workflows/release.yml"
+      - ".github/actions/**"
+      - ".cargo/config.toml"
+      - "rust-toolchain.toml"
+      - "scripts/build-worker.mjs"
+      - "scripts/release-ci.mjs"
+      - "scripts/lib/**"
       - "src-tauri/Cargo.toml"
       - "src-tauri/build.rs"
       - "src-tauri/tauri.conf.json"
@@ -30,9 +37,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its build. A tag's run is never
+# cancelled halfway through publishing.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   preflight:
@@ -98,9 +107,11 @@ jobs:
           done
           exit "$missing"
 
+  # A pull request already runs ci.yml as its own workflow.
   verify:
     name: Verify
     needs: preflight
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/ci.yml
 
   build:
@@ -152,15 +163,19 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      # rustup reads the version from rust-toolchain.toml.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
+        run: |
+          rustup toolchain install
+          rustc --version
 
       - name: Cache Rust builds
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-portable
+          # Another ref can't restore a tag's cache, so saving one only
+          # evicts caches that main and pull requests reuse.
+          save-if: ${{ github.ref_type != 'tag' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

@@ -27,6 +27,10 @@ const NOTICES: [NoticeKind, string][] = [
   ["noMicrophone", "No microphone"],
   ["stillProcessing", "Still processing"],
   ["noModel", "No model"],
+  ["polishTimedOut", "Polish took too long"],
+  ["commandTimedOut", "Command took too long"],
+  ["commandNeedsModel", "Command needs a model"],
+  ["copied", "Copied to clipboard"],
   ["error", "Error"],
 ];
 
@@ -210,6 +214,7 @@ function Controls({
       "Polishing",
       (mock) => mock.setPhase("processing", { stage: "polishing" }),
     ],
+    ["Editing", (mock) => mock.setPhase("processing", { stage: "editing" })],
     [
       "Success",
       (mock) => {
@@ -224,6 +229,16 @@ function Controls({
       label,
       (mock) => mock.notice(kind),
     ]),
+    [
+      "Landing notice",
+      (mock) => {
+        mock.setPhase("processing");
+        setTimeout(() => {
+          mock.setPhase("idle");
+          mock.notice("landed");
+        }, SUCCESS_AFTER_MS);
+      },
+    ],
     [
       "19-minute warning",
       (mock) => {

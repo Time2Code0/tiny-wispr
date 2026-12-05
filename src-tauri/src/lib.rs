@@ -9,6 +9,8 @@ mod dictation;
 mod error;
 pub mod events;
 mod files;
+mod icons;
+mod instructions;
 mod listener;
 mod models;
 mod network_log;
@@ -117,7 +119,7 @@ fn setup(app: &mut App) -> anyhow::Result<()> {
     let desktop: Arc<dyn Desktop> = match &smoke {
         #[cfg(debug_assertions)]
         Some(smoke) => smoke.desktop(),
-        _ => Arc::new(SystemDesktop),
+        _ => Arc::new(SystemDesktop::default()),
     };
     let deps = Deps {
         data: Arc::clone(&data),

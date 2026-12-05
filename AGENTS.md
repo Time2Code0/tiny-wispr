@@ -34,7 +34,7 @@ Tauri v2 app. The Rust workspace and the Vite + React frontend both live at the 
 - `pnpm dev` runs the frontend alone in a browser on port 1420, against the mock backend.
 - `pnpm tauri dev` runs the app.
 - `pnpm check` (Biome via ultracite, then `tsc`), `pnpm fix` to format, `pnpm test` (vitest).
-- `pnpm check:rust` builds the language model worker, then runs `cargo fmt --check`, `clippy -D warnings` and `cargo test` for the workspace. It needs the `clippy` and `rustfmt` toolchain components.
+- `pnpm check:rust` builds the language model worker, then runs `cargo fmt --check`, `clippy -D warnings` and `cargo test` for the workspace. `rust-toolchain.toml` pins the Rust version, with `clippy` and `rustfmt`, so it lints with the same clippy as CI; rustup installs it on first use.
 - `pnpm build:worker` builds `tw-llm-worker` and copies it to `src-tauri/binaries/`, where Tauri picks it up as a sidecar. `pnpm tauri dev` and `pnpm tauri build` do this themselves.
 - `pnpm tauri build --bundles app` builds the release app.
 - `pnpm app:mac` builds the debug app bundle, "Tiny Wispr Dev", and opens it. It signs with a self-signed "Tiny Wispr Development" certificate, which it creates in the login keychain on first run, so macOS keeps the Microphone, Accessibility and Input Monitoring grants across rebuilds. An ad hoc signature changes with every build and loses them.
@@ -54,7 +54,7 @@ Tests never open the microphone, create an event tap or prompt for a permission.
 - `TINY_WISPR_NETWORK_TESTS=1` turns on the catalog URL check and a real resumed download.
 - `TINY_WISPR_UPDATE_URL=<latest.json URL>` points the updater at another manifest, such as a prerelease's, to test an update.
 - Debug builds have a scripted run of one dictation through the real runtime: `TINY_WISPR_SMOKE=<wav> TINY_WISPR_SMOKE_OUT=<txt> TINY_WISPR_MODELS_DIR=<dir> TINY_WISPR_DATA_DIR=<dir> target/debug/tiny-wispr`. It writes the inserted text to the out file and exits with 0. Put `{"llmModel":"<catalog id>"}` in `<data dir>/settings.json` to include polish.
-- `cargo run -p tw-llm --example polish_eval` scores a language model on 26 dictated transcripts.
+- `cargo run -p tw-llm --example polish_eval` scores a language model on 49 dictated transcripts.
 
 ## IPC
 

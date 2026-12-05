@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::Millis;
+use crate::groups::{AppRef, app_key};
 use crate::text::AppInfo;
 
 /// Entries per `list_history` page.
@@ -16,6 +17,8 @@ pub const PAGE_SIZE: usize = 50;
 pub const HEATMAP_DAYS: usize = 26 * 7;
 /// Apps listed in [`Stats::top_apps`].
 pub const TOP_APPS: usize = 5;
+/// Apps offered by [`HistoryStore::recent_apps`].
+pub const RECENT_APPS: usize = 20;
 const FILE_VERSION: u32 = 1;
 const MINUTE_MS: Millis = 60 * 1_000;
 const QUARTER_HOUR_MS: Millis = 15 * MINUTE_MS;
@@ -395,6 +398,26 @@ impl HistoryStore {
         self.entries.insert(at, entry);
     }
 
+    /// The apps dictated into, most recent first, each once, at most
+    /// [`RECENT_APPS`]. An app without an id goes by its name.
+    pub fn recent_apps(&self) -> Vec<AppRef> {
+        let mut seen = BTreeSet::new();
+        self.entries
+            .iter()
+            .filter_map(|entry| entry.app.as_ref())
+            .filter_map(|app| {
+                let name = app.name.trim();
+                let id = app.id.as_deref().map(str::trim).filter(|id| !id.is_empty());
+                let id = id.unwrap_or(name);
+                (!id.is_empty() && seen.insert(app_key(id))).then(|| AppRef {
+                    id: id.to_owned(),
+                    name: if name.is_empty() { id } else { name }.to_owned(),
+                })
+            })
+            .take(RECENT_APPS)
+            .collect()
+    }
+
     /// Deletes an entry; its words still count in the stats.
     pub fn remove(&mut self, id: &str) -> bool {
         let before = self.entries.len();
@@ -487,7 +510,6 @@ impl HistoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::AppCategory;
 
     /// 2026-11-15 12:00 UTC.
     const NOW: Millis = 1_794_744_000_000;
@@ -518,13 +540,54 @@ mod tests {
         e.app = Some(AppInfo {
             name: name.into(),
             id: None,
-            category: AppCategory::Other,
         });
         e
     }
 
     fn ids(page: &HistoryPage) -> Vec<&str> {
         page.entries.iter().map(|e| e.id.as_str()).collect()
+    }
+
+    #[test]
+    fn recent_apps_newest_first_each_once() {
+        let with_id = |e: HistoryEntry, name: &str, id: &str| HistoryEntry {
+            app: Some(AppInfo {
+                name: name.into(),
+                id: Some(id.into()),
+            }),
+            ..e
+        };
+        let mut entries = vec![
+            with_id(entry("1", 1, "a"), "Slack", "com.tinyspeck.slackmacgap"),
+            with_id(entry("2", 2, "b"), "Notes", "com.apple.Notes"),
+            with_id(entry("3", 3, "c"), "Slack", "com.tinyspeck.slackmacgap"),
+            in_app(entry("4", 4, "d"), "Gedit"),
+            entry("5", 5, "no app"),
+            in_app(entry("6", 6, "e"), " "),
+            with_id(entry("7", 7, "f"), "Notes", "COM.APPLE.NOTES"),
+        ];
+        for i in 0..30 {
+            entries.push(with_id(
+                entry(&format!("old{i}"), 0, "x"),
+                "Old",
+                &format!("old.{i}"),
+            ));
+        }
+        let apps = HistoryStore::new(entries).recent_apps();
+        let summary: Vec<(&str, &str)> = apps
+            .iter()
+            .take(3)
+            .map(|a| (a.id.as_str(), a.name.as_str()))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("COM.APPLE.NOTES", "Notes"),
+                ("Gedit", "Gedit"),
+                ("com.tinyspeck.slackmacgap", "Slack"),
+            ]
+        );
+        assert_eq!(apps.len(), RECENT_APPS);
     }
 
     #[test]

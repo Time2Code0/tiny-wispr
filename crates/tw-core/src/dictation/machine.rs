@@ -22,17 +22,22 @@
 //!                     Undo ──────────────────────►└─────────────────────────────────┘
 //! ```
 //!
+//! While polishing, Esc / ✕ skips Polish instead of cancelling: the text from
+//! before Polish is pasted. Polish running out of time does the same and adds
+//! a notice.
+//!
 //! Notices sit on top of any phase: in Idle they are the whole picture, while
 //! listening or processing they show above the pill. A new dictation always
 //! replaces the current notice.
 
+use crate::focus::Editable;
 use crate::hotkey::{HotkeyAction, HotkeySignal};
 use crate::text::AppInfo;
 
 use super::{
     DOUBLE_TAP_MS, DictationMode, DictationPhase, DictationState, FOREIGN_SHORTCUT_WINDOW_MS,
     MIN_HOLD_MS, Notice, NoticeAction, NoticeActionKind, NoticeKind, ProcessingStage,
-    SESSION_LIMIT_MS, SESSION_WARN_MS,
+    SESSION_LIMIT_MS, SESSION_WARN_MS, model_time_limit_ms,
 };
 
 /// Milliseconds on a monotonic clock owned by the caller.
@@ -50,6 +55,8 @@ pub enum TimerId {
     SessionWarning(JobId),
     /// [`SESSION_LIMIT_MS`] after the session started.
     SessionLimit(JobId),
+    /// Polish of this job ran out of time ([`model_time_limit_ms`]).
+    PolishLimit(JobId),
     /// Hides the notice with this id.
     NoticeDismiss(u64),
 }
@@ -72,6 +79,9 @@ pub struct Transcript {
     pub text: String,
     /// The app that had focus when the dictation was processed.
     pub app: Option<AppInfo>,
+    /// Whether its focused field took text then; `No` copies instead of
+    /// pasting.
+    pub editable: Editable,
     /// Corrections the text pipeline made, counted in the stats.
     pub fixes: u32,
 }
@@ -104,6 +114,11 @@ pub enum Event {
     PasteLastRequested,
     /// The notice's "Open settings".
     OpenSettingsRequested,
+    /// Whether a language model is ready for Command Mode. The integrator
+    /// sends it just before each Command Mode press.
+    LanguageModelChecked {
+        available: bool,
+    },
     TimerFired(TimerId),
     /// The recorder is delivering audio.
     CaptureStarted {
@@ -118,9 +133,17 @@ pub enum Event {
     CaptureLost {
         job: JobId,
     },
-    /// The language model started polishing the transcript.
+    /// The language model started polishing the transcript, `words` words
+    /// long in all.
     PolishStarted {
         job: JobId,
+        words: u32,
+    },
+    /// The language model started on a Command Mode instruction, for a
+    /// selection `words` words long.
+    CommandStarted {
+        job: JobId,
+        words: u32,
     },
     /// The pipeline finished: transcription, formatting, polish, dictionary,
     /// snippets and style.
@@ -134,6 +157,23 @@ pub enum Event {
         job: JobId,
         paste_last_shortcut: String,
     },
+    /// The text of this job reached `app`, pasted or copied. The Landed
+    /// notice shows only when `landing_notice` (the setting) is on; Copied
+    /// always shows.
+    Inserted {
+        job: JobId,
+        app: Option<AppInfo>,
+        delivery: Delivery,
+        landing_notice: bool,
+    },
+}
+
+/// How a job's text was handed over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Pasted,
+    /// Put on the clipboard and left there: no text field had focus.
+    Copied,
 }
 
 impl From<HotkeySignal> for Event {
@@ -164,6 +204,17 @@ pub enum Effect {
     FinishCapture {
         job: JobId,
     },
+    /// Stop capturing and carry out the spoken instruction on the selection.
+    /// Report back with `CommandStarted` and `Processed`; the text of a
+    /// `Transcript` outcome replaces the selection.
+    FinishCommand {
+        job: JobId,
+    },
+    /// Abort this Command Mode job and drop its audio: the selection stays
+    /// as it was.
+    CancelCommand {
+        job: JobId,
+    },
     /// Stop capturing. Keep the audio under this job id for Undo when asked,
     /// otherwise drop it.
     CancelCapture {
@@ -172,6 +223,12 @@ pub enum Effect {
     },
     /// Abort the pipeline for this job and keep its audio for Undo.
     CancelProcessing {
+        job: JobId,
+    },
+    /// Stop waiting for the language model on this job: every part it hasn't
+    /// answered yet keeps the text from before Polish. A late answer is
+    /// ignored. The job still ends with `Processed`.
+    SkipPolish {
         job: JobId,
     },
     /// Run the audio kept under `kept` through the pipeline as `job`.
@@ -183,11 +240,12 @@ pub enum Effect {
     DiscardKeptAudio {
         job: JobId,
     },
-    /// Insert into whatever has focus now. Report a failure with
-    /// `InsertFailed`.
+    /// Insert into whatever has focus now, or copy when `editable` is
+    /// `No`. Report back with `Inserted` or `InsertFailed`.
     Insert {
         job: JobId,
         text: String,
+        editable: Editable,
     },
     RecordHistory {
         transcript: Transcript,
@@ -214,6 +272,8 @@ pub struct State {
     last_insert: Option<JobId>,
     push_to_talk_down: bool,
     suspended: bool,
+    /// From the last `LanguageModelChecked`.
+    language_model: bool,
     next_id: u64,
 }
 
@@ -247,6 +307,8 @@ enum Press {
         /// turns out to be part of another shortcut.
         stop_on_release: bool,
     },
+    /// The Command Mode shortcut is down; releasing it finishes.
+    Command,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,6 +318,15 @@ struct Job {
     stage: ProcessingStage,
     recorded_ms: u64,
     told_busy: bool,
+    skipped: Option<Skip>,
+}
+
+/// Why Polish was skipped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Skip {
+    /// `Esc` or ✕ while polishing.
+    Asked,
+    TimedOut,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -278,6 +349,7 @@ impl Session {
         match self.press {
             Press::HandsFree { .. } => DictationMode::HandsFree,
             Press::Held | Press::Tapped => DictationMode::Hold,
+            Press::Command => DictationMode::Command,
         }
     }
 }
@@ -363,6 +435,7 @@ impl Step {
                 self.state.push_to_talk_down = false;
                 self.push_to_talk_released();
             }
+            Event::HotkeyReleased(HotkeyAction::CommandMode) => self.command_released(),
             Event::HotkeyReleased(_) => {}
             Event::ForeignKey => {
                 if !self.state.suspended {
@@ -390,6 +463,7 @@ impl Step {
                 self.clear_notice();
                 self.effects.push(Effect::OpenSettings);
             }
+            Event::LanguageModelChecked { available } => self.state.language_model = available,
             Event::TimerFired(id) => self.timer_fired(id),
             Event::CaptureStarted { job } => {
                 if let Some(mut session) = self.session(job)
@@ -416,10 +490,30 @@ impl Step {
                     self.finish(session);
                 }
             }
-            Event::PolishStarted { job } => {
-                if let Some(mut current) = self.job(job) {
+            Event::PolishStarted { job, words } => {
+                if let Some(mut current) = self.job(job)
+                    && current.stage == ProcessingStage::Transcribing
+                    && current.mode != DictationMode::Command
+                {
                     current.stage = ProcessingStage::Polishing;
                     self.state.phase = Phase::Processing(current);
+                    self.effects.push(Effect::StartTimer {
+                        id: TimerId::PolishLimit(job),
+                        after_ms: model_time_limit_ms(words),
+                    });
+                }
+            }
+            Event::CommandStarted { job, words } => {
+                if let Some(mut current) = self.job(job)
+                    && current.stage == ProcessingStage::Transcribing
+                    && current.mode == DictationMode::Command
+                {
+                    current.stage = ProcessingStage::Editing;
+                    self.state.phase = Phase::Processing(current);
+                    self.effects.push(Effect::StartTimer {
+                        id: TimerId::PolishLimit(job),
+                        after_ms: model_time_limit_ms(words),
+                    });
                 }
             }
             Event::Processed { job, outcome } => {
@@ -443,6 +537,41 @@ impl Step {
                     }
                 }
             }
+            Event::Inserted {
+                job,
+                app,
+                delivery,
+                landing_notice,
+            } => self.inserted(job, app, delivery, landing_notice),
+        }
+    }
+
+    fn inserted(
+        &mut self,
+        job: JobId,
+        app: Option<AppInfo>,
+        delivery: Delivery,
+        landing_notice: bool,
+    ) {
+        if self.state.last_insert != Some(job) || self.state.phase != Phase::Idle {
+            return;
+        }
+        self.state.last_insert = None;
+        let (kind, text) = match delivery {
+            Delivery::Copied => (NoticeKind::Copied, "Copied to clipboard".to_owned()),
+            // A notice the pipeline left up says more than where the text went.
+            Delivery::Pasted if !landing_notice || self.state.notice.is_some() => return,
+            Delivery::Pasted => (
+                NoticeKind::Landed,
+                app.as_ref().map_or_else(
+                    || "Pasted".to_owned(),
+                    |app| format!("Pasted into {}", app.name),
+                ),
+            ),
+        };
+        self.set_notice(kind, text, None, None);
+        if let Some(shown) = &mut self.state.notice {
+            shown.notice.app = app;
         }
     }
 
@@ -452,17 +581,72 @@ impl Step {
             HotkeyAction::HandsFree => self.hands_free_pressed(),
             HotkeyAction::Cancel => self.cancel(),
             HotkeyAction::PasteLast => self.paste_last(),
-            // Command mode isn't built yet, so its keys are just another
-            // shortcut typed on top of push to talk.
-            HotkeyAction::CommandMode => self.foreign_key(),
+            HotkeyAction::CommandMode => self.command_pressed(),
         }
+    }
+
+    fn command_pressed(&mut self) {
+        match self.state.phase {
+            Phase::Idle if !self.state.language_model => self.show_command_needs_model(),
+            Phase::Idle => self.start(Press::Command),
+            // `fn`, then `⌃`: the push-to-talk hold becomes Command Mode.
+            Phase::Listening(session) if session.press == Press::Held => {
+                if self.state.language_model {
+                    self.state.phase = Phase::Listening(Session {
+                        press: Press::Command,
+                        ..session
+                    });
+                } else {
+                    self.cancel_silently(session);
+                    self.show_command_needs_model();
+                }
+            }
+            Phase::Listening(_) => self.foreign_key(),
+            Phase::Processing(_) => self.tell_busy(),
+        }
+    }
+
+    fn command_released(&mut self) {
+        let Phase::Listening(session) = self.state.phase else {
+            return;
+        };
+        if session.press != Press::Command {
+            return;
+        }
+        if self.now.saturating_sub(session.started_at) >= MIN_HOLD_MS {
+            self.finish(session);
+        } else {
+            self.cancel_silently(session);
+        }
+    }
+
+    fn show_command_needs_model(&mut self) {
+        self.set_notice(
+            NoticeKind::CommandNeedsModel,
+            "Command Mode needs a language model".to_owned(),
+            Some((NoticeActionKind::OpenSettings, "Open models")),
+            None,
+        );
+    }
+
+    /// Drops a Command Mode job: whatever the model answers later is
+    /// ignored and the selection stays as it was.
+    fn drop_command(&mut self, job: Job, kind: NoticeKind, text: &str) {
+        if job.stage == ProcessingStage::Editing {
+            self.effects
+                .push(Effect::CancelTimer(TimerId::PolishLimit(job.id)));
+        }
+        self.clear_notice();
+        self.effects.push(Effect::CancelCommand { job: job.id });
+        self.state.phase = Phase::Idle;
+        self.set_notice(kind, text.to_owned(), None, None);
     }
 
     fn push_to_talk_pressed(&mut self) {
         match self.state.phase {
             Phase::Idle => self.start(Press::Held),
             Phase::Listening(mut session) => match session.press {
-                Press::Held => {}
+                Press::Held | Press::Command => {}
                 Press::Tapped => self.lock_hands_free(session),
                 Press::HandsFree { locked_at, .. } => {
                     if self.now.saturating_sub(locked_at) < DOUBLE_TAP_MS {
@@ -490,6 +674,7 @@ impl Step {
                 stop_on_release: false,
             }),
             Phase::Listening(session) => match session.press {
+                Press::Command => {}
                 Press::Held | Press::Tapped => self.lock_hands_free(session),
                 Press::HandsFree {
                     stop_on_release: true,
@@ -529,7 +714,7 @@ impl Step {
                 stop_on_release: true,
                 ..
             } => self.finish(session),
-            Press::Tapped | Press::HandsFree { .. } => {}
+            Press::Tapped | Press::HandsFree { .. } | Press::Command => {}
         }
     }
 
@@ -538,7 +723,7 @@ impl Step {
             return;
         };
         match session.press {
-            Press::Held
+            Press::Held | Press::Command
                 if self.now.saturating_sub(session.started_at) < FOREIGN_SHORTCUT_WINDOW_MS =>
             {
                 self.cancel_silently(session);
@@ -553,7 +738,7 @@ impl Step {
                 };
                 self.state.phase = Phase::Listening(session);
             }
-            Press::Held | Press::Tapped | Press::HandsFree { .. } => {}
+            Press::Held | Press::Tapped | Press::HandsFree { .. } | Press::Command => {}
         }
     }
 
@@ -581,6 +766,17 @@ impl Step {
                     self.finish(session);
                 }
             }
+            TimerId::PolishLimit(job) => match self.job(job) {
+                Some(current) if current.stage == ProcessingStage::Editing => {
+                    self.drop_command(
+                        current,
+                        NoticeKind::CommandTimedOut,
+                        "Command took too long",
+                    );
+                }
+                Some(current) => self.skip_polish(current, Skip::TimedOut),
+                None => {}
+            },
             TimerId::NoticeDismiss(id) => {
                 if self
                     .state
@@ -642,8 +838,11 @@ impl Step {
     fn finish(&mut self, session: Session) {
         self.end_session(session);
         self.clear_notice();
-        self.effects
-            .push(Effect::FinishCapture { job: session.job });
+        self.effects.push(if session.press == Press::Command {
+            Effect::FinishCommand { job: session.job }
+        } else {
+            Effect::FinishCapture { job: session.job }
+        });
         if session.mic_open {
             self.effects.push(Effect::PlaySound(Sound::Stop));
         }
@@ -653,6 +852,7 @@ impl Step {
             stage: ProcessingStage::Transcribing,
             recorded_ms: self.now.saturating_sub(session.started_at),
             told_busy: false,
+            skipped: None,
         });
     }
 
@@ -666,10 +866,52 @@ impl Step {
         self.state.phase = Phase::Idle;
     }
 
-    /// Esc or ✕: drop the dictation but keep its audio for Undo.
+    /// Stops waiting for the language model, once per job.
+    fn skip_polish(&mut self, mut job: Job, why: Skip) {
+        if job.stage != ProcessingStage::Polishing || job.skipped.is_some() {
+            return;
+        }
+        job.skipped = Some(why);
+        self.state.phase = Phase::Processing(job);
+        if why == Skip::Asked {
+            self.effects
+                .push(Effect::CancelTimer(TimerId::PolishLimit(job.id)));
+        }
+        self.effects.push(Effect::SkipPolish { job: job.id });
+    }
+
+    /// Esc or ✕: drop the dictation but keep its audio for Undo. While
+    /// polishing, paste the text from before Polish instead.
     fn cancel(&mut self) {
         let undo = match self.state.phase {
+            Phase::Processing(job) if job.stage == ProcessingStage::Polishing => {
+                self.skip_polish(job, Skip::Asked);
+                return;
+            }
             Phase::Idle => return,
+            Phase::Processing(job) if job.mode == DictationMode::Command => {
+                self.drop_command(job, NoticeKind::Cancelled, "Command cancelled");
+                return;
+            }
+            Phase::Listening(session) if session.press == Press::Command => {
+                self.end_session(session);
+                self.clear_notice();
+                self.effects.push(Effect::CancelCapture {
+                    job: session.job,
+                    keep_for_undo: false,
+                });
+                if session.mic_open {
+                    self.effects.push(Effect::PlaySound(Sound::Stop));
+                }
+                self.state.phase = Phase::Idle;
+                self.set_notice(
+                    NoticeKind::Cancelled,
+                    "Command cancelled".to_owned(),
+                    None,
+                    None,
+                );
+                return;
+            }
             Phase::Listening(session) => {
                 self.end_session(session);
                 self.clear_notice();
@@ -735,6 +977,7 @@ impl Step {
             stage: ProcessingStage::Transcribing,
             recorded_ms: recording.recorded_ms,
             told_busy: false,
+            skipped: None,
         });
     }
 
@@ -746,7 +989,11 @@ impl Step {
             Some(text) => {
                 self.clear_notice();
                 let job = self.next_id();
-                self.effects.push(Effect::Insert { job, text });
+                self.effects.push(Effect::Insert {
+                    job,
+                    text,
+                    editable: Editable::Unknown,
+                });
                 self.state.last_insert = Some(job);
             }
             None => self.set_notice(
@@ -761,6 +1008,14 @@ impl Step {
     fn processed(&mut self, job: Job, outcome: Outcome) {
         self.state.phase = Phase::Idle;
         self.clear_notice();
+        let timed = matches!(
+            job.stage,
+            ProcessingStage::Polishing | ProcessingStage::Editing
+        );
+        if timed && job.skipped.is_none() {
+            self.effects
+                .push(Effect::CancelTimer(TimerId::PolishLimit(job.id)));
+        }
         match outcome {
             Outcome::Transcript(transcript) if transcript.text.trim().is_empty() => {
                 self.show_no_speech();
@@ -769,13 +1024,25 @@ impl Step {
                 self.effects.push(Effect::Insert {
                     job: job.id,
                     text: transcript.text.clone(),
+                    editable: transcript.editable,
                 });
                 self.state.last_transcript = Some(transcript.text.clone());
                 self.state.last_insert = Some(job.id);
+                if job.mode == DictationMode::Command {
+                    return;
+                }
                 self.effects.push(Effect::RecordHistory {
                     transcript,
                     duration_ms: job.recorded_ms,
                 });
+                if job.skipped == Some(Skip::TimedOut) {
+                    self.set_notice(
+                        NoticeKind::PolishTimedOut,
+                        "Polish took too long. Pasted without it.".to_owned(),
+                        None,
+                        None,
+                    );
+                }
             }
             Outcome::NoSpeech => self.show_no_speech(),
             Outcome::Failed(problem) => self.show_problem(problem),
@@ -854,6 +1121,7 @@ impl Step {
                     kind,
                     label: label.to_owned(),
                 }),
+                app: None,
             },
             undo,
         });
@@ -893,10 +1161,15 @@ impl Step {
 /// How long each notice stays up.
 pub fn notice_duration_ms(kind: NoticeKind) -> u64 {
     match kind {
-        NoticeKind::NoSpeech | NoticeKind::StillProcessing => 2_500,
-        NoticeKind::NoMicrophone | NoticeKind::TimeLimitWarning | NoticeKind::Error => 5_000,
+        NoticeKind::Landed => 1_500,
+        NoticeKind::NoSpeech | NoticeKind::StillProcessing | NoticeKind::Copied => 2_500,
+        NoticeKind::NoMicrophone
+        | NoticeKind::TimeLimitWarning
+        | NoticeKind::PolishTimedOut
+        | NoticeKind::CommandTimedOut
+        | NoticeKind::Error => 5_000,
         NoticeKind::Cancelled => 6_000,
-        NoticeKind::PasteFailed | NoticeKind::NoModel => 8_000,
+        NoticeKind::PasteFailed | NoticeKind::NoModel | NoticeKind::CommandNeedsModel => 8_000,
     }
 }
 
@@ -976,13 +1249,18 @@ mod tests {
         }
     }
 
-    fn transcript(text: &str) -> Outcome {
-        Outcome::Transcript(Transcript {
+    fn text_of(text: &str) -> Transcript {
+        Transcript {
             raw: text.to_owned(),
             text: text.to_owned(),
             app: None,
+            editable: Editable::Unknown,
             fixes: 0,
-        })
+        }
+    }
+
+    fn transcript(text: &str) -> Outcome {
+        Outcome::Transcript(text_of(text))
     }
 
     fn plays_sound(effects: &[Effect]) -> bool {
@@ -995,6 +1273,7 @@ mod tests {
                 e,
                 Effect::StartCapture { .. }
                     | Effect::FinishCapture { .. }
+                    | Effect::FinishCommand { .. }
                     | Effect::CancelCapture { .. }
             )
         })
@@ -1039,7 +1318,7 @@ mod tests {
         );
         assert!(effects.contains(&Effect::Emit(view)));
 
-        m.send(2_000, Event::PolishStarted { job: 1 });
+        m.send(2_000, Event::PolishStarted { job: 1, words: 2 });
         assert_eq!(m.view(2_000).stage, Some(ProcessingStage::Polishing));
 
         let effects = m.send(
@@ -1051,7 +1330,8 @@ mod tests {
         );
         assert!(effects.contains(&Effect::Insert {
             job: 1,
-            text: "Hello there.".to_owned()
+            text: "Hello there.".to_owned(),
+            editable: Editable::Unknown,
         }));
         assert!(effects.iter().any(|e| matches!(
             e,
@@ -1352,7 +1632,8 @@ mod tests {
         );
         assert!(effects.contains(&Effect::Insert {
             job: undo,
-            text: "Kept.".to_owned()
+            text: "Kept.".to_owned(),
+            editable: Editable::Unknown,
         }));
     }
 
@@ -1419,6 +1700,302 @@ mod tests {
         assert_eq!(m.view(2_100).phase, DictationPhase::Processing);
     }
 
+    fn polishing(m: &mut Machine, words: u32) -> (JobId, Vec<Effect>) {
+        let job = m.hold(0);
+        m.release(1_000, PushToTalk);
+        let effects = m.send(1_200, Event::PolishStarted { job, words });
+        assert_eq!(m.view(1_200).stage, Some(ProcessingStage::Polishing));
+        (job, effects)
+    }
+
+    #[test]
+    fn esc_while_polishing_pastes_the_text_from_before_polish() {
+        for cancel in [Event::HotkeyPressed(Cancel), Event::CancelRequested] {
+            let mut m = Machine::new();
+            let (job, _) = polishing(&mut m, 10);
+            let effects = m.send(1_500, cancel);
+            assert!(effects.contains(&Effect::SkipPolish { job }));
+            assert!(!effects.contains(&Effect::CancelProcessing { job }));
+            assert_eq!(m.view(1_500).phase, DictationPhase::Processing);
+            assert_eq!(m.notice(), None);
+            assert_eq!(m.press(1_600, Cancel), [], "skipped once");
+
+            let effects = m.send(
+                1_700,
+                Event::Processed {
+                    job,
+                    outcome: transcript("Before polish."),
+                },
+            );
+            assert!(effects.contains(&Effect::Insert {
+                job,
+                text: "Before polish.".to_owned(),
+                editable: Editable::Unknown,
+            }));
+            assert_eq!(m.notice(), None);
+        }
+    }
+
+    #[test]
+    fn esc_while_speaking_still_cancels_with_undo() {
+        let mut m = Machine::new();
+        let job = m.hold(0);
+        let effects = m.press(800, Cancel);
+        assert!(effects.contains(&Effect::CancelCapture {
+            job,
+            keep_for_undo: true
+        }));
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::SkipPolish { .. }))
+        );
+        assert_eq!(m.notice_kind(), Some(NoticeKind::Cancelled));
+        assert_eq!(m.notice_action(), Some(NoticeActionKind::Undo));
+    }
+
+    #[test]
+    fn polish_that_runs_out_of_time_is_pasted_without_it_with_a_notice() {
+        let mut m = Machine::new();
+        let (job, effects) = polishing(&mut m, 150);
+        assert!(effects.contains(&Effect::StartTimer {
+            id: TimerId::PolishLimit(job),
+            after_ms: 25_000
+        }));
+        let effects = m.send(26_200, Event::TimerFired(TimerId::PolishLimit(job)));
+        assert_eq!(effects, [Effect::SkipPolish { job }]);
+        assert_eq!(m.press(26_300, Cancel), [], "already skipped");
+
+        let effects = m.send(
+            26_400,
+            Event::Processed {
+                job,
+                outcome: transcript("Before polish."),
+            },
+        );
+        assert!(inserts(&effects));
+        let notice = m.notice().expect("a notice");
+        assert_eq!(notice.kind, NoticeKind::PolishTimedOut);
+        assert_eq!(notice.text, "Polish took too long. Pasted without it.");
+        assert_eq!(notice.action, None);
+    }
+
+    #[test]
+    fn polish_that_finishes_in_time_stops_its_time_limit() {
+        let mut m = Machine::new();
+        let (job, _) = polishing(&mut m, 10);
+        let effects = m.send(
+            3_000,
+            Event::Processed {
+                job,
+                outcome: transcript("Polished."),
+            },
+        );
+        assert!(effects.contains(&Effect::CancelTimer(TimerId::PolishLimit(job))));
+        assert_eq!(m.notice(), None);
+        assert_eq!(
+            m.send(21_200, Event::TimerFired(TimerId::PolishLimit(job))),
+            []
+        );
+    }
+
+    /// A Command Mode hold at `at` with a language model, whose microphone
+    /// opens 50 ms later.
+    fn command(m: &mut Machine, at: Instant) -> JobId {
+        m.send(at, Event::LanguageModelChecked { available: true });
+        let effects = m.press(at, CommandMode);
+        let job = m.job();
+        assert!(effects.contains(&Effect::StartCapture { job }));
+        m.send(at + 50, Event::CaptureStarted { job });
+        job
+    }
+
+    fn editing(m: &mut Machine, words: u32) -> (JobId, Vec<Effect>) {
+        let job = command(m, 0);
+        m.release(1_000, CommandMode);
+        let effects = m.send(1_200, Event::CommandStarted { job, words });
+        assert_eq!(m.view(1_200).stage, Some(ProcessingStage::Editing));
+        (job, effects)
+    }
+
+    #[test]
+    fn command_mode_puts_the_models_answer_in_place_of_the_selection() {
+        let mut m = Machine::new();
+        let job = command(&mut m, 0);
+        assert_eq!(m.view(500).phase, DictationPhase::Listening);
+        assert_eq!(m.view(500).mode, Some(DictationMode::Command));
+
+        let effects = m.release(1_000, CommandMode);
+        assert!(effects.contains(&Effect::FinishCommand { job }));
+        assert!(!effects.contains(&Effect::FinishCapture { job }));
+        assert!(effects.contains(&Effect::PlaySound(Sound::Stop)));
+        assert_eq!(m.view(1_000).stage, Some(ProcessingStage::Transcribing));
+        assert_eq!(m.view(1_000).mode, Some(DictationMode::Command));
+
+        let effects = m.send(1_200, Event::CommandStarted { job, words: 150 });
+        assert!(effects.contains(&Effect::StartTimer {
+            id: TimerId::PolishLimit(job),
+            after_ms: 25_000
+        }));
+        assert_eq!(m.view(1_200).stage, Some(ProcessingStage::Editing));
+
+        let effects = m.send(
+            3_000,
+            Event::Processed {
+                job,
+                outcome: transcript("Edited."),
+            },
+        );
+        assert!(effects.contains(&Effect::Insert {
+            job,
+            text: "Edited.".to_owned(),
+            editable: Editable::Unknown,
+        }));
+        assert!(effects.contains(&Effect::CancelTimer(TimerId::PolishLimit(job))));
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::RecordHistory { .. })),
+            "a command is no dictation"
+        );
+        assert_eq!(m.view(3_000), DictationState::idle());
+    }
+
+    #[test]
+    fn fn_then_ctrl_turns_push_to_talk_into_command_mode() {
+        let mut m = Machine::new();
+        m.send(0, Event::LanguageModelChecked { available: true });
+        let job = m.hold(0);
+        let effects = m.press(100, CommandMode);
+        assert!(!touches_capture(&effects), "the microphone stays open");
+        assert_eq!(m.release(110, PushToTalk), []);
+        assert_eq!(m.view(500).mode, Some(DictationMode::Command));
+        let effects = m.release(1_500, CommandMode);
+        assert!(effects.contains(&Effect::FinishCommand { job }));
+    }
+
+    #[test]
+    fn a_short_command_press_is_dropped_silently() {
+        let mut m = Machine::new();
+        let job = command(&mut m, 0);
+        let effects = m.release(300, CommandMode);
+        assert!(effects.contains(&Effect::CancelCapture {
+            job,
+            keep_for_undo: false
+        }));
+        assert_eq!(m.view(300), DictationState::idle());
+    }
+
+    #[test]
+    fn without_a_language_model_command_mode_only_shows_a_notice() {
+        let mut m = Machine::new();
+        m.send(0, Event::LanguageModelChecked { available: false });
+        let effects = m.press(0, CommandMode);
+        assert!(!touches_capture(&effects));
+        let notice = m.notice().expect("a notice");
+        assert_eq!(notice.kind, NoticeKind::CommandNeedsModel);
+        assert_eq!(notice.text, "Command Mode needs a language model");
+        let action = notice.action.expect("an action");
+        assert_eq!(action.kind, NoticeActionKind::OpenSettings);
+        assert_eq!(action.label, "Open models");
+        assert_eq!(m.view(0).phase, DictationPhase::Notice);
+
+        let mut m = Machine::new();
+        let job = m.hold(0);
+        let effects = m.press(100, CommandMode);
+        assert!(effects.contains(&Effect::CancelCapture {
+            job,
+            keep_for_undo: false
+        }));
+        assert_eq!(m.notice_kind(), Some(NoticeKind::CommandNeedsModel));
+    }
+
+    #[test]
+    fn esc_cancels_a_command_and_changes_nothing() {
+        for cancel in [Event::HotkeyPressed(Cancel), Event::CancelRequested] {
+            let mut m = Machine::new();
+            let (job, _) = editing(&mut m, 10);
+            let effects = m.send(1_500, cancel.clone());
+            assert!(effects.contains(&Effect::CancelCommand { job }));
+            assert!(effects.contains(&Effect::CancelTimer(TimerId::PolishLimit(job))));
+            assert!(!effects.contains(&Effect::SkipPolish { job }));
+            let notice = m.notice().expect("a notice");
+            assert_eq!(notice.kind, NoticeKind::Cancelled);
+            assert_eq!(notice.text, "Command cancelled");
+            assert_eq!(notice.action, None, "nothing to undo");
+            let late = m.send(
+                1_700,
+                Event::Processed {
+                    job,
+                    outcome: transcript("Edited."),
+                },
+            );
+            assert!(!inserts(&late));
+
+            // Still transcribing the instruction.
+            let mut m = Machine::new();
+            let job = command(&mut m, 0);
+            m.release(1_000, CommandMode);
+            assert!(
+                m.send(1_100, cancel.clone())
+                    .contains(&Effect::CancelCommand { job })
+            );
+
+            // Still speaking.
+            let mut m = Machine::new();
+            let job = command(&mut m, 0);
+            let effects = m.send(800, cancel);
+            assert!(effects.contains(&Effect::CancelCapture {
+                job,
+                keep_for_undo: false
+            }));
+            assert_eq!(
+                m.notice().map(|n| n.text).as_deref(),
+                Some("Command cancelled")
+            );
+            assert_eq!(m.notice_action(), None);
+        }
+    }
+
+    #[test]
+    fn a_command_that_runs_out_of_time_changes_nothing() {
+        let mut m = Machine::new();
+        let (job, effects) = editing(&mut m, 10);
+        assert!(effects.contains(&Effect::StartTimer {
+            id: TimerId::PolishLimit(job),
+            after_ms: 20_000
+        }));
+        let effects = m.send(21_200, Event::TimerFired(TimerId::PolishLimit(job)));
+        assert!(effects.contains(&Effect::CancelCommand { job }));
+        let notice = m.notice().expect("a notice");
+        assert_eq!(notice.kind, NoticeKind::CommandTimedOut);
+        assert_eq!(notice.text, "Command took too long");
+        let late = m.send(
+            21_300,
+            Event::Processed {
+                job,
+                outcome: transcript("Edited."),
+            },
+        );
+        assert!(!inserts(&late));
+    }
+
+    #[test]
+    fn command_mode_while_busy_or_hands_free_starts_nothing() {
+        let mut m = Machine::new();
+        m.send(0, Event::LanguageModelChecked { available: true });
+        m.hold(0);
+        m.release(1_000, PushToTalk);
+        m.press(1_100, CommandMode);
+        assert_eq!(m.notice_kind(), Some(NoticeKind::StillProcessing));
+
+        let mut m = Machine::new();
+        m.send(0, Event::LanguageModelChecked { available: true });
+        m.press(0, HandsFree);
+        assert!(!touches_capture(&m.press(2_000, CommandMode)));
+        assert_eq!(m.view(2_000).mode, Some(DictationMode::HandsFree));
+    }
+
     #[test]
     fn cancel_before_the_microphone_opened_is_silent() {
         let mut m = Machine::new();
@@ -1451,10 +2028,6 @@ mod tests {
         }));
         assert!(!plays_sound(&effects));
         assert_eq!(m.view(900), DictationState::idle());
-
-        let mut m = Machine::new();
-        m.hold(0);
-        assert!(touches_capture(&m.press(500, CommandMode)));
 
         let mut m = Machine::new();
         let job = m.hold(0);
@@ -1731,7 +2304,7 @@ mod tests {
                 job: old,
                 problem: Problem::NoMicrophone,
             },
-            Event::PolishStarted { job: old },
+            Event::PolishStarted { job: old, words: 2 },
             Event::Processed {
                 job: old,
                 outcome: transcript("Old."),
@@ -1743,6 +2316,7 @@ mod tests {
             Event::TimerFired(TimerId::SecondTap(old)),
             Event::TimerFired(TimerId::SessionWarning(old)),
             Event::TimerFired(TimerId::SessionLimit(old)),
+            Event::TimerFired(TimerId::PolishLimit(old)),
         ];
         for event in stale {
             assert_eq!(m.send(2_000, event.clone()), [], "{event:?}");
@@ -1804,7 +2378,7 @@ mod tests {
             Outcome::NoSpeech,
             Outcome::Failed(problem.clone()),
         ]);
-        match rng.below(17) {
+        match rng.below(18) {
             0..=2 => Event::HotkeyPressed(action),
             3..=5 => Event::HotkeyReleased(action),
             6 => Event::ForeignKey,
@@ -1816,11 +2390,15 @@ mod tests {
             12 => Event::PasteLastRequested,
             13 => Event::OpenSettingsRequested,
             14 if !timers.is_empty() => Event::TimerFired(rng.pick(timers)),
-            14 | 15 => match rng.below(4) {
+            14 | 15 => match rng.below(5) {
                 0 => Event::CaptureStarted { job },
                 1 => Event::CaptureFailed { job, problem },
                 2 => Event::CaptureLost { job },
-                _ => Event::PolishStarted { job },
+                3 => Event::CommandStarted { job, words: 2 },
+                _ => Event::PolishStarted { job, words: 2 },
+            },
+            16 => Event::LanguageModelChecked {
+                available: rng.below(3) != 0,
             },
             _ => match rng.below(3) {
                 0 => Event::InsertFailed {
@@ -1854,7 +2432,7 @@ mod tests {
                             capturing = Some(*job);
                             jobs.push(*job);
                         }
-                        Effect::FinishCapture { job } => {
+                        Effect::FinishCapture { job } | Effect::FinishCommand { job } => {
                             assert_eq!(capturing.take(), Some(*job), "{context}");
                         }
                         Effect::CancelCapture { job, keep_for_undo } => {
@@ -1907,5 +2485,148 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn notes() -> AppInfo {
+        AppInfo {
+            name: "Notes".to_owned(),
+            id: Some("com.apple.Notes".to_owned()),
+        }
+    }
+
+    /// A dictation into a field that is `editable`, processed and handed to
+    /// insertion; returns its job.
+    fn dictated(m: &mut Machine, at: Instant, editable: Editable) -> JobId {
+        let job = m.hold(at);
+        m.release(at + 1_000, PushToTalk);
+        let effects = m.send(
+            at + 1_500,
+            Event::Processed {
+                job,
+                outcome: Outcome::Transcript(Transcript {
+                    editable,
+                    app: Some(notes()),
+                    ..text_of("Hello.")
+                }),
+            },
+        );
+        assert!(effects.contains(&Effect::Insert {
+            job,
+            text: "Hello.".to_owned(),
+            editable,
+        }));
+        job
+    }
+
+    fn inserted(job: JobId, delivery: Delivery, landing_notice: bool) -> Event {
+        Event::Inserted {
+            job,
+            app: Some(notes()),
+            delivery,
+            landing_notice,
+        }
+    }
+
+    #[test]
+    fn a_paste_shows_the_landing_notice_with_the_apps_name() {
+        let mut m = Machine::new();
+        let job = dictated(&mut m, 0, Editable::Yes);
+        let effects = m.send(1_600, inserted(job, Delivery::Pasted, true));
+        let notice = m.notice().expect("a notice");
+        assert_eq!(notice.kind, NoticeKind::Landed);
+        assert_eq!(notice.text, "Pasted into Notes");
+        assert_eq!(notice.app, Some(notes()));
+        assert_eq!(notice.action, None);
+        assert!(effects.contains(&Effect::StartTimer {
+            id: m.notice_timer(),
+            after_ms: 1_500
+        }));
+        assert_eq!(m.view(1_600).phase, DictationPhase::Notice);
+
+        m.send(3_100, Event::TimerFired(m.notice_timer()));
+        assert_eq!(m.view(3_100), DictationState::idle());
+    }
+
+    #[test]
+    fn the_landing_notice_can_be_turned_off_but_copied_always_shows() {
+        let mut m = Machine::new();
+        let job = dictated(&mut m, 0, Editable::Yes);
+        assert_eq!(m.send(1_600, inserted(job, Delivery::Pasted, false)), []);
+        assert_eq!(m.notice(), None);
+
+        let job = dictated(&mut m, 5_000, Editable::No);
+        m.send(6_600, inserted(job, Delivery::Copied, false));
+        let notice = m.notice().expect("a notice");
+        assert_eq!(notice.kind, NoticeKind::Copied);
+        assert_eq!(notice.text, "Copied to clipboard");
+        assert_eq!(notice.app, Some(notes()));
+    }
+
+    #[test]
+    fn a_paste_without_a_known_app_just_says_pasted() {
+        let mut m = Machine::new();
+        let job = dictated(&mut m, 0, Editable::Unknown);
+        m.send(
+            1_600,
+            Event::Inserted {
+                job,
+                app: None,
+                delivery: Delivery::Pasted,
+                landing_notice: true,
+            },
+        );
+        let notice = m.notice().expect("a notice");
+        assert_eq!((notice.text.as_str(), notice.app), ("Pasted", None));
+    }
+
+    #[test]
+    fn the_landing_notice_leaves_a_more_important_notice_up_but_copied_does_not() {
+        for (delivery, shown) in [
+            (Delivery::Pasted, NoticeKind::PolishTimedOut),
+            (Delivery::Copied, NoticeKind::Copied),
+        ] {
+            let mut m = Machine::new();
+            let job = m.hold(0);
+            m.release(1_000, PushToTalk);
+            m.send(1_100, Event::PolishStarted { job, words: 3 });
+            m.send(30_000, Event::TimerFired(TimerId::PolishLimit(job)));
+            m.send(
+                30_100,
+                Event::Processed {
+                    job,
+                    outcome: transcript("Hello."),
+                },
+            );
+            assert_eq!(m.notice_kind(), Some(NoticeKind::PolishTimedOut));
+            m.send(30_200, inserted(job, delivery, true));
+            assert_eq!(m.notice_kind(), Some(shown), "{delivery:?}");
+        }
+    }
+
+    #[test]
+    fn a_late_or_repeated_insertion_report_shows_nothing() {
+        let mut m = Machine::new();
+        let first = dictated(&mut m, 0, Editable::Yes);
+        let second = dictated(&mut m, 2_000, Editable::Yes);
+        assert_eq!(m.send(3_600, inserted(first, Delivery::Pasted, true)), []);
+
+        m.press(3_700, PushToTalk);
+        m.send(3_800, inserted(second, Delivery::Pasted, true));
+        assert_eq!(m.notice(), None, "a new dictation already started");
+    }
+
+    #[test]
+    fn paste_last_pastes_without_knowing_the_field_and_shows_the_notice() {
+        let mut m = Machine::new();
+        dictated(&mut m, 0, Editable::No);
+        let effects = m.press(5_000, PasteLast);
+        let Some(Effect::Insert { job, editable, .. }) =
+            effects.iter().find(|e| matches!(e, Effect::Insert { .. }))
+        else {
+            panic!("no insertion");
+        };
+        assert_eq!(*editable, Editable::Unknown);
+        m.send(5_100, inserted(*job, Delivery::Pasted, true));
+        assert_eq!(m.notice_kind(), Some(NoticeKind::Landed));
     }
 }

@@ -1,5 +1,5 @@
 import type { Hotkey, HotkeyAction, Settings } from "@/lib/ipc";
-import type { Language } from "./languages";
+import type { Language } from "@/lib/languages";
 
 import { useCallback, useMemo, useState } from "react";
 
@@ -29,11 +29,11 @@ import {
   listModels,
   resetShortcuts,
 } from "@/lib/ipc";
+import { WHISPER_LANGUAGES } from "@/lib/languages";
 
 import { Section, SettingGroup } from "../page";
 import { hashFor } from "../route";
 import { useSavedSettings } from "../use-saved-settings";
-import { WHISPER_LANGUAGES } from "./languages";
 import { SwitchRow } from "./switch-row";
 
 const SHORTCUTS: {
@@ -60,6 +60,12 @@ const SHORTCUTS: {
     action: "pasteLast",
     description: "Paste your last dictation again.",
     label: "Paste last transcript",
+  },
+  {
+    action: "commandMode",
+    description:
+      "Select text, hold and say what to change. Needs a language model.",
+    label: "Command Mode",
   },
 ];
 

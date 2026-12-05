@@ -5,16 +5,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tw_core::text::count_words;
+use tw_core::text::command::{CommandRequest, build_command_prompt, command_output};
 use tw_core::text::polish::{
-    MAX_INPUT_WORDS, PolishRequest, RejectReason, build_prompt, is_acceptable, sanitize_output,
+    ChatPrompt, PolishRequest, RejectReason, build_prompt, check_answer, sanitize_output,
     should_polish, split_for_polish,
 };
 
 use crate::client::{CancelHandle, LlmClient, LlmError};
 use crate::protocol::{Completion, Done, ErrorKind, Message, Role};
 
-/// Enough for the prompt, [`MAX_INPUT_WORDS`] of input and its output, while
+/// Enough for the prompt, one part of a dictation and its output, while
 /// keeping the context's memory small.
 pub const DEFAULT_CONTEXT: u32 = 4096;
 const TEMPERATURE: f32 = 0.0;
@@ -42,7 +42,7 @@ impl ModelSpec {
 
 #[derive(Debug, thiserror::Error)]
 pub enum PolishError {
-    /// Too short or already clean to be worth the latency.
+    /// Too short to be worth the latency.
     #[error("nothing to polish")]
     Skipped,
     #[error("no language model selected")]
@@ -91,8 +91,8 @@ struct State {
 }
 
 /// Polishes dictated text with a local model in `tw-llm-worker`: one call
-/// per dictation, safe to share between threads. Every failure means "keep
-/// the rule-based text".
+/// per part of a dictation, safe to share between threads. Every failure means "keep
+/// the text from before Polish".
 pub struct LlmPolisher {
     state: Arc<Mutex<State>>,
     cancel: CancelHandle,
@@ -158,14 +158,32 @@ impl LlmPolisher {
     }
 
     pub fn polish_timed(&self, request: &PolishRequest) -> Result<Polished, PolishError> {
+        self.polish_timed_until(request, &AtomicBool::new(false))
+    }
+
+    /// [`Self::polish`] for a caller that sets `stop` before calling
+    /// [`Self::cancel`]: a cancel that lands before the model starts is
+    /// kept, so the polish ends at once instead of running to the end.
+    pub fn polish_until(
+        &self,
+        request: &PolishRequest,
+        stop: &AtomicBool,
+    ) -> Result<String, PolishError> {
+        self.polish_timed_until(request, stop)
+            .map(|polished| polished.text)
+    }
+
+    fn polish_timed_until(
+        &self,
+        request: &PolishRequest,
+        stop: &AtomicBool,
+    ) -> Result<Polished, PolishError> {
         if !should_polish(&request.text, request.level) {
             return Err(PolishError::Skipped);
         }
-        if count_words(&request.text) > MAX_INPUT_WORDS {
-            return Err(PolishError::TooLong);
-        }
         let mut state = self.lock();
         self.cancelled.store(false, Ordering::SeqCst);
+        let stopped = || self.cancelled.load(Ordering::SeqCst) || stop.load(Ordering::SeqCst);
         let model = state.model.clone().ok_or(PolishError::NoModel)?;
         let load_ms = ensure_loaded(&mut state.client, &model)?;
         let mut request = request.clone();
@@ -176,18 +194,25 @@ impl LlmPolisher {
         let mut rejected = None;
         let mut stats: Option<Done> = None;
         for chunk in split_for_polish(&request.text) {
-            if self.cancelled.load(Ordering::SeqCst) {
+            if stopped() {
                 return Err(PolishError::Cancelled);
             }
             let piece = PolishRequest {
                 text: chunk.to_owned(),
+                placeholders: request
+                    .placeholders
+                    .iter()
+                    .filter(|p| chunk.contains(p.as_str()))
+                    .cloned()
+                    .collect(),
                 ..request.clone()
             };
-            let done = complete(&mut state.client, &piece);
+            let done = run(&mut state.client, build_prompt(&piece), &stopped);
             state.last_used = Instant::now();
             let done = done?;
             let text = sanitize_output(&done.text);
-            match is_acceptable(chunk, &text, request.level) {
+            let checked = check_answer(chunk, &text, &piece);
+            match checked {
                 Ok(()) => parts.push(text),
                 Err(reason) => {
                     rejected.get_or_insert((reason, done.text.clone()));
@@ -220,6 +245,36 @@ impl LlmPolisher {
         })
     }
 
+    /// Carries out a Command Mode instruction on `request.selection` and
+    /// returns the text to put in its place. Blocks like [`Self::polish`];
+    /// [`Self::cancel`] ends it too.
+    pub fn command(&self, request: &CommandRequest) -> Result<String, PolishError> {
+        self.command_until(request, &AtomicBool::new(false))
+    }
+
+    /// [`Self::command`] that keeps an early cancel, like
+    /// [`Self::polish_until`].
+    pub fn command_until(
+        &self,
+        request: &CommandRequest,
+        stop: &AtomicBool,
+    ) -> Result<String, PolishError> {
+        let mut state = self.lock();
+        self.cancelled.store(false, Ordering::SeqCst);
+        let stopped = || self.cancelled.load(Ordering::SeqCst) || stop.load(Ordering::SeqCst);
+        let model = state.model.clone().ok_or(PolishError::NoModel)?;
+        ensure_loaded(&mut state.client, &model)?;
+        let mut request = request.clone();
+        request.reasoning_model |= model.reasoning;
+        let done = run(&mut state.client, build_command_prompt(&request), &stopped);
+        state.last_used = Instant::now();
+        let done = done?;
+        command_output(&done.text).ok_or(PolishError::Rejected {
+            reason: RejectReason::Empty,
+            output: done.text,
+        })
+    }
+
     /// Ends the running polish promptly with [`PolishError::Cancelled`].
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
@@ -237,9 +292,11 @@ impl LlmPolisher {
     }
 }
 
-/// One model call for one piece of text.
-fn complete(client: &mut LlmClient, request: &PolishRequest) -> Result<Done, PolishError> {
-    let prompt = build_prompt(request);
+fn run(
+    client: &mut LlmClient,
+    prompt: ChatPrompt,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Done, PolishError> {
     let mut messages = vec![Message::new(Role::System, prompt.system)];
     for example in prompt.examples {
         messages.push(Message::new(Role::User, example.user));
@@ -255,7 +312,12 @@ fn complete(client: &mut LlmClient, request: &PolishRequest) -> Result<Done, Pol
         disable_thinking: true,
         ..Completion::default()
     };
-    Ok(client.complete(completion, timeout_for(prompt.max_tokens), &mut |_| {})?)
+    Ok(client.complete_unless(
+        completion,
+        timeout_for(prompt.max_tokens),
+        &mut |_| {},
+        stopped,
+    )?)
 }
 
 /// Generous for a small model on a slow machine (~15 tokens/s), so it only
@@ -300,15 +362,20 @@ fn spawn_idle_unloader(state: &Arc<Mutex<State>>, after: Duration) -> mpsc::Send
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tw_core::text::{CleanupLevel, StyleCategory, WritingStyle};
+    use tw_core::groups::GroupType;
+    use tw_core::text::{CleanupLevel, WritingStyle};
 
     fn request(text: &str) -> PolishRequest {
         PolishRequest {
             text: text.into(),
             level: CleanupLevel::Light,
             style: WritingStyle::Formal,
-            category: StyleCategory::Other,
+            group_type: GroupType::Writing,
             vocabulary: vec![],
+            placeholders: vec![],
+            cursor_context: None,
+            instructions: Default::default(),
+            write_in: None,
             reasoning_model: false,
         }
     }
@@ -320,9 +387,10 @@ mod tests {
             polisher.polish(&request("ok")),
             Err(PolishError::Skipped)
         ));
+        // Long text is polished in parts, not refused.
         assert!(matches!(
             polisher.polish(&request(&"so like ".repeat(400))),
-            Err(PolishError::TooLong)
+            Err(PolishError::NoModel)
         ));
         assert!(matches!(
             polisher.polish(&request("so like we should meet at two")),
@@ -331,6 +399,30 @@ mod tests {
         polisher.set_model(Some(ModelSpec::new("/nonexistent/model.gguf", false)));
         assert!(matches!(
             polisher.polish(&request("so like we should meet at two")),
+            Err(PolishError::Llm(LlmError::WorkerNotFound(_)))
+        ));
+    }
+
+    #[test]
+    fn a_command_needs_a_model_and_a_worker() {
+        let polisher = LlmPolisher::new("/nonexistent/tw-llm-worker", None);
+        let request = CommandRequest {
+            instruction: "Make this shorter.".into(),
+            selection: "ok".into(),
+            style: WritingStyle::Formal,
+            group_type: GroupType::Writing,
+            vocabulary: vec![],
+            instructions: Default::default(),
+            write_in: None,
+            reasoning_model: false,
+        };
+        assert!(matches!(
+            polisher.command(&request),
+            Err(PolishError::NoModel)
+        ));
+        polisher.set_model(Some(ModelSpec::new("/nonexistent/model.gguf", false)));
+        assert!(matches!(
+            polisher.command(&request),
             Err(PolishError::Llm(LlmError::WorkerNotFound(_)))
         ));
     }

@@ -112,11 +112,11 @@ Intel Macs and ARM Windows or Linux aren't built; they build from source. Window
 
 A release tag is published as the latest release, which installed apps are offered. A prerelease is published as a GitHub prerelease: `releases/latest` skips it, so no installed app is offered it unless pointed at it with `TINY_WISPR_UPDATE_URL`.
 
-Running the workflow by hand (Actions → Release → Run workflow), or a pull request that changes `.github/`, `scripts/` or the Tauri config, builds every platform without publishing. The files are kept as the run's artifacts, `release-assets-<platform>`, for trying a build before it's released.
+Running the workflow by hand (Actions → Release → Run workflow), or a pull request that changes how a release is built (`release.yml`, `.github/actions/`, the build and release scripts, the Rust toolchain or `.cargo/config.toml`, the Tauri config), builds every platform without publishing. On a pull request it skips `verify`, which the CI workflow already runs for it. The files are kept as the run's artifacts, `release-assets-<platform>`, for trying a build before it's released.
 
 The notes come from the commit subjects since the previous tag (`scripts/release-ci.mjs notes`): `feat`, `fix` and `perf` commits, grouped, with the first letter capitalised. Everything else is left out. That is why commit subjects are written for people.
 
-`.github/workflows/ci.yml` also runs on every push to `main` and every pull request: `pnpm verify` and the smoke run on macOS, and `cargo clippy` and `cargo test` for the workspace on Windows and Linux. The Linux jobs install their system libraries with `.github/actions/linux-deps`; Windows needs `LIBCLANG_PATH` for whisper.cpp's and llama.cpp's bindings.
+`.github/workflows/ci.yml` also runs on every push to `main` and every pull request: `pnpm verify` and the smoke run on macOS, and `cargo clippy` and `cargo test` for the workspace on Windows and Linux. The Linux jobs install their system libraries with `.github/actions/linux-deps`; Windows needs `LIBCLANG_PATH` for whisper.cpp's and llama.cpp's bindings. Every job installs the Rust version in `rust-toolchain.toml`. To move to a newer Rust, change it there, run `pnpm check:rust` and fix what the new clippy finds in the same commit.
 
 ## Windows and Linux
 

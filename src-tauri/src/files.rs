@@ -13,8 +13,9 @@ use tauri::{AppHandle, Manager};
 use tw_audio::DecodeError;
 use tw_audio::vad;
 use tw_core::dictation::machine::Problem;
+use tw_core::groups;
+use tw_core::text::AppInfo;
 use tw_core::text::pipeline::PipelineContext;
-use tw_core::text::{AppCategory, AppInfo, StyleCategory};
 use tw_core::{DictationPhase, HistoryEntry};
 use tw_stt::SttError;
 
@@ -298,6 +299,11 @@ impl Job {
             })?;
         let dictionary = self.deps.data.dictionary.get();
         let snippets = self.deps.data.snippets.get();
+        let instructions = self
+            .deps
+            .data
+            .instructions
+            .layers(groups::OTHER_GROUP_ID, None);
         let vocabulary: Vec<String> = dictionary.iter().map(|e| e.word.clone()).collect();
         let options = pipeline::transcribe_options(&settings, &vocabulary);
         let mut paragraphs = Vec::new();
@@ -341,20 +347,22 @@ impl Job {
             return Err(FileError::no_speech().into());
         }
 
-        let category = StyleCategory::Other;
+        let group = groups::group_by_id(groups::OTHER_GROUP_ID, &settings.app_groups);
         let ctx = PipelineContext {
             level: settings.cleanup_level,
-            style: settings.styles.get(category),
-            category,
+            style: group.style,
+            group_type: group.group_type,
             dictionary: &dictionary,
             snippets: &snippets,
+            project_files: &[],
+            skill_names: &[],
         };
         let mut texts = Vec::with_capacity(paragraphs.len());
         let mut fixes = 0;
         let count = paragraphs.len();
         for (i, raw) in paragraphs.iter().enumerate() {
             self.wait_for_dictation()?;
-            let polish_started = || {
+            let polish_started = |_words| {
                 self.report(FileStage::Polishing, |p| {
                     p.fraction = Some(i as f32 / count as f32);
                     p.duration_ms = Some(duration_ms);
@@ -365,8 +373,15 @@ impl Job {
                 &settings,
                 &ctx,
                 raw,
-                vocabulary.clone(),
+                pipeline::PolishContext {
+                    vocabulary: vocabulary.clone(),
+                    instructions: instructions.clone(),
+                    cursor_context: None,
+                    // A transcript stays in the language of the recording.
+                    write_in: None,
+                },
                 &polish_started,
+                &AtomicBool::new(false),
             );
             texts.push(text);
             fixes += paragraph_fixes;
@@ -395,7 +410,6 @@ impl Job {
             app: Some(AppInfo {
                 name: format!("File: {}", self.file_name),
                 id: None,
-                category: AppCategory::Other,
             }),
             duration_ms,
             language: None,

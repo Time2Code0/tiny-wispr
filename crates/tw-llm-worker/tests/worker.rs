@@ -10,8 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tw_core::groups::GroupType;
+use tw_core::text::command::CommandRequest;
 use tw_core::text::polish::PolishRequest;
-use tw_core::text::{CleanupLevel, StyleCategory, WritingStyle};
+use tw_core::text::{CleanupLevel, WritingStyle};
 use tw_llm::{
     Completion, ErrorKind, LlmClient, LlmError, LlmPolisher, Message, ModelSpec, Response, Role,
 };
@@ -326,8 +328,12 @@ fn polisher_cleans_text_and_unloads_when_idle() {
         text: "So we should meet at 2, actually let's say 3, at the office.".into(),
         level: CleanupLevel::Light,
         style: WritingStyle::Formal,
-        category: StyleCategory::Work,
+        group_type: GroupType::Messages,
         vocabulary: vec![],
+        placeholders: vec![],
+        cursor_context: None,
+        instructions: Default::default(),
+        write_in: None,
         reasoning_model: false,
     };
     let first = polisher.polish_timed(&request).unwrap();
@@ -344,4 +350,74 @@ fn polisher_cleans_text_and_unloads_when_idle() {
     let again = polisher.polish_timed(&request).unwrap();
     assert!(again.load_ms.is_some(), "reloaded on demand");
     eprintln!("reload {:?} ms", again.load_ms);
+}
+
+#[test]
+fn polisher_translates_a_selection_by_command() {
+    let Some(path) = model(SMALL_MODEL) else {
+        return;
+    };
+    let polisher = LlmPolisher::new(WORKER, None);
+    polisher.set_model(Some(ModelSpec::new(&path, false)));
+    let request = CommandRequest {
+        instruction: "Translate this into Spanish.".into(),
+        selection: "Thank you very much.".into(),
+        style: WritingStyle::Formal,
+        group_type: GroupType::Writing,
+        vocabulary: vec![],
+        instructions: Default::default(),
+        write_in: None,
+        reasoning_model: false,
+    };
+    let text = polisher.command(&request).unwrap();
+    assert!(text.to_lowercase().contains("gracias"), "{text}");
+}
+
+#[test]
+fn a_cancel_that_lands_before_the_request_starts_is_kept() {
+    let Some(path) = model(SMALL_MODEL) else {
+        return;
+    };
+    let polisher = LlmPolisher::new(WORKER, None);
+    polisher.set_model(Some(ModelSpec::new(&path, false)));
+    polisher.warm_up().unwrap();
+    let request = CommandRequest {
+        instruction: "Write a long story about a lighthouse.".into(),
+        selection: String::new(),
+        style: WritingStyle::Formal,
+        group_type: GroupType::Writing,
+        vocabulary: vec![],
+        instructions: Default::default(),
+        write_in: None,
+        reasoning_model: false,
+    };
+    // The runtime sets the job's flag, then cancels: here both happen
+    // before the request is sent, when there is nothing to cancel yet.
+    let stop = AtomicBool::new(true);
+    polisher.cancel();
+    let started = Instant::now();
+    assert!(matches!(
+        polisher.command_until(&request, &stop),
+        Err(tw_llm::PolishError::Cancelled)
+    ));
+    let polish = PolishRequest {
+        text: "um so I think we should we should ship it on Friday".into(),
+        level: CleanupLevel::Medium,
+        style: WritingStyle::Casual,
+        group_type: GroupType::Writing,
+        vocabulary: vec![],
+        placeholders: vec![],
+        instructions: Default::default(),
+        cursor_context: None,
+        write_in: None,
+        reasoning_model: false,
+    };
+    assert!(matches!(
+        polisher.polish_until(&polish, &stop),
+        Err(tw_llm::PolishError::Cancelled)
+    ));
+    assert!(started.elapsed() < Duration::from_millis(500));
+    // Without the flag the next request runs as usual.
+    let fresh = AtomicBool::new(false);
+    assert!(polisher.polish_until(&polish, &fresh).is_ok());
 }

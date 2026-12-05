@@ -53,24 +53,107 @@ export interface HotkeyIssue {
 
 export type CleanupLevel = "none" | "light" | "medium";
 
-export const STYLE_CATEGORIES = ["personal", "work", "email", "other"] as const;
-export type StyleCategory = (typeof STYLE_CATEGORIES)[number];
-
 export type WritingStyle = "formal" | "casual" | "veryCasual" | "excited";
 
-export type Styles = Record<StyleCategory, WritingStyle>;
+/** The Style page's live example: the text as one App group would write it. */
+export interface StyleExample {
+  groupId: string;
+  groupName: string;
+  style: WritingStyle;
+  text: string;
+}
 
-export type AppCategory =
-  | "personalMessaging"
-  | "workMessaging"
-  | "email"
-  | "code"
-  | "documents"
-  | "browser"
-  | "other";
+// ── app groups (tw_core::groups) ─────────────────────────────────────────
+
+export type GroupType = "messages" | "email" | "writing" | "developer";
+
+/** An app by its platform id (bundle id, exe name, WM_CLASS) and name. */
+export interface AppRef {
+  id: string;
+  name: string;
+}
+
+/** An app that can be added to a group (from history, the open apps or an
+ * app file), and the group it's in now. */
+export interface RecentApp extends AppRef {
+  groupId: string;
+}
+
+/** A group as the user sees it: the built-in defaults with their changes. */
+export interface AppGroup {
+  /** Empty for Other, which catches every app that is in no group. */
+  apps: AppRef[];
+  builtIn: boolean;
+  groupType: GroupType;
+  id: string;
+  name: string;
+  style: WritingStyle;
+  /** Developer groups only: spell spoken file names from the Project. */
+  useProjectNames: boolean;
+  /** The language Polish writes in, as an ISO code. `null`: the language
+   * the user speaks. */
+  writeIn: string | null;
+}
+
+/** The user's changes to one built-in group. */
+export interface GroupChange {
+  /** The user deleted the group: its default apps go to Other. */
+  deleted?: boolean;
+  groupType?: GroupType;
+  name?: string;
+  style?: WritingStyle;
+  /** Only `false` is stored; on is the default. */
+  useProjectNames?: boolean;
+}
+
+/** A group the user created. */
+export interface CustomGroup {
+  groupType: GroupType;
+  id: string;
+  name: string;
+  style: WritingStyle;
+  /** Only `false` is stored; on is the default. */
+  useProjectNames?: boolean;
+}
+
+/** The longest group name, in characters (`MAX_GROUP_NAME_CHARS`). */
+export const MAX_GROUP_NAME_CHARS = 40;
+
+/** The id of Other (`tw_core::groups::OTHER_GROUP_ID`). */
+export const OTHER_GROUP_ID = "other";
+
+/** Where the user put one app themselves. */
+export interface AppPlacement {
+  /** The group id. Other means a built-in app was removed from its group. */
+  group: string;
+  name: string;
+}
+
+/** The user's differences from the built-in groups: settings by group id,
+ * and the apps they placed themselves by app key (lowercased id, no `.exe`). */
+export interface AppGroupChanges {
+  apps: Record<string, AppPlacement>;
+  /** The groups the user created, in the order they were created. */
+  custom?: CustomGroup[];
+  groups: Record<string, GroupChange>;
+  /** The number in the last created group's id; ids are never reused. */
+  lastCustomId?: number;
+  /** The "Write in" language by group id, for groups that chose one. */
+  writeIn?: Record<string, string>;
+}
+
+/** Argument of `update_app_group`; absent fields are left alone. */
+export interface AppGroupUpdate {
+  groupType?: GroupType;
+  /** Other can't be renamed. */
+  name?: string;
+  style?: WritingStyle;
+  useProjectNames?: boolean;
+  /** `null` sets the language the user speaks. */
+  writeIn?: string | null;
+}
 
 export interface AppInfo {
-  category: AppCategory;
   /** macOS bundle id, Windows exe name, or Linux WM_CLASS. */
   id: string | null;
   name: string;
@@ -102,9 +185,27 @@ export interface SnippetInput {
   trigger: string;
 }
 
+// ── instructions (tw_core::instructions) ─────────────────────────────────
+
+/** Characters per Instructions layer; longer files are cut here. */
+export const MAX_INSTRUCTIONS_CHARS = 1000;
+
+/** Which layer of Instructions a file holds. */
+export type InstructionsScope =
+  | { kind: "user" }
+  | { id: string; kind: "group" }
+  | { id: string; kind: "app" };
+
+export interface InstructionsText {
+  text: string;
+  /** The file was longer than the limit and `text` is its start. */
+  truncated: boolean;
+}
+
 // ── settings (tw_core::settings) ─────────────────────────────────────────
 
-export type DictationMode = "hold" | "handsFree";
+/** `command` is Command Mode; settings only use `hold` and `handsFree`. */
+export type DictationMode = "hold" | "handsFree" | "command";
 export type InsertionMethod = "paste" | "type";
 export type Theme = "system" | "light" | "dark";
 export type HistoryRetention = "forever" | "thirtyDays" | "oneDay" | "never";
@@ -127,12 +228,18 @@ export interface Languages {
 }
 
 export interface Settings {
+  /** Changed through `update_app_group`, not `update_settings`. */
+  appGroups: AppGroupChanges;
   /** Look for a new version once a day. Off by default. */
   checkForUpdates: boolean;
   cleanupLevel: CleanupLevel;
   dictationMode: DictationMode;
+  /** Folders added to the skill folders, as absolute paths. */
+  extraSkillFolders: string[];
   historyRetention: HistoryRetention;
   insertionMethod: InsertionMethod;
+  /** The Landing notice after each paste; "Copied to clipboard" shows either way. */
+  landingNotice: boolean;
   languages: Languages;
   launchAtLogin: boolean;
   llmModel: string | null;
@@ -147,17 +254,16 @@ export interface Settings {
   showPillAlways: boolean;
   sounds: boolean;
   sttModel: string | null;
-  styles: Styles;
   theme: Theme;
 }
 
 /** Absent keys are left alone; `null` clears a nullable setting. */
-export type SettingsPatch = Partial<Settings>;
+export type SettingsPatch = Partial<Omit<Settings, "appGroups">>;
 
 // ── dictation (tw_core::dictation) ───────────────────────────────────────
 
 export type DictationPhase = "idle" | "listening" | "processing" | "notice";
-export type ProcessingStage = "transcribing" | "polishing";
+export type ProcessingStage = "transcribing" | "polishing" | "editing";
 
 export type NoticeKind =
   | "cancelled"
@@ -167,6 +273,13 @@ export type NoticeKind =
   | "stillProcessing"
   | "noModel"
   | "timeLimitWarning"
+  | "polishTimedOut"
+  | "commandTimedOut"
+  | "commandNeedsModel"
+  /** The Landing notice: the text was pasted into `Notice.app`. */
+  | "landed"
+  /** No text field had focus, so the text was left on the clipboard. */
+  | "copied"
   | "error";
 
 export type NoticeActionKind =
@@ -182,6 +295,8 @@ export interface NoticeAction {
 
 export interface Notice {
   action: NoticeAction | null;
+  /** The app the text went to, for `landed` and `copied`. */
+  app: AppInfo | null;
   kind: NoticeKind;
   text: string;
 }
@@ -498,6 +613,8 @@ export type UpdateState =
 
 /** Every command: its arguments (camelCase, as Tauri expects) and result. */
 export interface Commands {
+  /** An app's icon as a `data:` URL, cached per app id; null when it has none. */
+  app_icon: { args: { appId: string }; result: string | null };
   cancel_dictation: { args: undefined; result: null };
   cancel_download: { args: { id: string }; result: null };
   cancel_file_transcription: { args: { jobId: string }; result: null };
@@ -506,6 +623,13 @@ export interface Commands {
   clear_history: { args: undefined; result: null };
   complete_onboarding: { args: undefined; result: Settings };
   copy_last_transcript: { args: undefined; result: null };
+  /** Creates a group with no apps, listed just before Other. */
+  create_app_group: {
+    args: { groupType: GroupType; name: string; style: WritingStyle };
+    result: AppGroup[];
+  };
+  /** Deletes a group and its Group instructions; its apps go to Other. */
+  delete_app_group: { args: { id: string }; result: AppGroup[] };
   delete_dictionary_entry: { args: { id: string }; result: null };
   delete_history_entry: { args: { id: string }; result: null };
   delete_model: { args: { id: string }; result: null };
@@ -519,6 +643,11 @@ export interface Commands {
   /** The running file job's latest progress; null when none runs. */
   get_file_transcription: { args: undefined; result: FileProgress | null };
   get_hardware_info: { args: undefined; result: HardwareInfo };
+  /** One Instructions layer, cut at the limit. */
+  get_instructions: {
+    args: { scope: InstructionsScope };
+    result: InstructionsText;
+  };
   get_listener_status: { args: undefined; result: ListenerStatus };
   get_permissions: { args: undefined; result: Permissions };
   get_recommendation: { args: undefined; result: Recommendation };
@@ -532,6 +661,9 @@ export interface Commands {
   };
   /** Installs the downloaded update and restarts the app. */
   install_update: { args: undefined; result: null };
+  list_app_groups: { args: undefined; result: AppGroup[] };
+  /** The apps that have App instructions, with the group each is in now. */
+  list_app_instructions: { args: undefined; result: RecentApp[] };
   list_dictionary: { args: undefined; result: DictionaryEntry[] };
   list_history: {
     args: { cursor: string | null; query: string | null };
@@ -541,6 +673,10 @@ export interface Commands {
   list_models: { args: undefined; result: ModelInfo[] };
   /** Oldest first, as recorded. */
   list_network_log: { args: undefined; result: NetworkRequest[] };
+  /** Apps open now, by name; null where the OS can't list them (Wayland). */
+  list_open_apps: { args: undefined; result: RecentApp[] | null };
+  /** Apps dictated into, most recent first, each once. */
+  list_recent_apps: { args: undefined; result: RecentApp[] };
   list_snippets: { args: undefined; result: Snippet[] };
   open_main_window: { args: { route: MainRoute | null }; result: null };
   open_permission_settings: {
@@ -548,14 +684,26 @@ export interface Commands {
     result: null;
   };
   paste_last_transcript: { args: undefined; result: null };
+  /** Moves `app` to `groupId`, out of any other group; Other removes it. */
+  place_app: { args: { app: AppRef; groupId: string }; result: AppGroup[] };
+  /** The app in a chosen `.app`, `.exe`, `.desktop` or executable file. */
+  read_app_file: { args: { path: string }; result: RecentApp };
   request_permission: { args: { kind: PermissionKind }; result: null };
   reset_shortcuts: { args: undefined; result: Settings };
+  /** Brings back deleted built-in groups and drops changes to built-in
+   * groups and apps; keeps the user's own groups and apps. */
+  restore_default_groups: { args: undefined; result: AppGroup[] };
   /** Opens a save dialog; false when the person cancels it. */
   save_file_transcript: {
     args: { fileName: string; text: string };
     result: boolean;
   };
   /** The pill's interactive areas; clicks anywhere else pass through. */
+  /** Saves one Instructions layer, cut at the limit; empty removes it. */
+  set_instructions: {
+    args: { scope: InstructionsScope; text: string };
+    result: InstructionsText;
+  };
   set_pill_hit_regions: { args: { rects: PillRect[] }; result: null };
   start_dictation: { args: { mode: DictationMode }; result: null };
   start_hotkey_capture: { args: undefined; result: null };
@@ -563,13 +711,18 @@ export interface Commands {
   stop_dictation: { args: undefined; result: null };
   stop_hotkey_capture: { args: undefined; result: null };
   stop_mic_test: { args: undefined; result: null };
+  /** The live example; no group, or one that no longer exists, means Other. */
   test_polish: {
-    args: { category: StyleCategory | null; text: string };
-    result: string;
+    args: { groupId: string | null; text: string };
+    result: StyleExample;
   };
   /** Starts a file job; progress arrives as `files:progress`. */
   transcribe_file: { args: { path: string }; result: string };
   undo_cancel: { args: undefined; result: null };
+  update_app_group: {
+    args: { id: string; update: AppGroupUpdate };
+    result: AppGroup[];
+  };
   update_settings: { args: { patch: SettingsPatch }; result: Settings };
   upsert_dictionary_entry: {
     args: { entry: DictionaryEntryInput };

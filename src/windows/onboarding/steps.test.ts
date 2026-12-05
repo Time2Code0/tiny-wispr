@@ -9,7 +9,13 @@ import { IpcError } from "@/lib/ipc/errors";
 
 import { machineSummary } from "./step-models";
 import { withTranscript } from "./step-try-it";
-import { adjacentStep, fill, type StepContext, stepGate } from "./steps";
+import {
+  adjacentStep,
+  fill,
+  primaryAction,
+  type StepContext,
+  stepGate,
+} from "./steps";
 
 vi.mock("@/lib/ipc", () => ({ getDictationState: () => undefined }));
 vi.mock("@/lib/ipc/store", () => ({ createIpcStore: () => ({}) }));
@@ -133,6 +139,31 @@ describe("adjacentStep", () => {
     expect(adjacentStep("welcome", 1, context({ permissions: LINUX }))).toBe(
       "microphone"
     );
+  });
+});
+
+describe("primaryAction", () => {
+  it("offers to skip Polish and says what basic cleanup leaves out", () => {
+    expect(primaryAction("polish", { hasNext: true, llmModel: null })).toEqual({
+      label: "Skip: basic cleanup only",
+      note: "You'd miss spelling and grammar fixes and Command Mode.",
+      quiet: true,
+    });
+  });
+
+  it("continues once a language model is chosen", () => {
+    expect(
+      primaryAction("polish", { hasNext: true, llmModel: "qwen" })
+    ).toEqual({ label: "Continue", note: null, quiet: false });
+  });
+
+  it("names the first and last steps", () => {
+    expect(
+      primaryAction("welcome", { hasNext: true, llmModel: null }).label
+    ).toBe("Get started");
+    expect(
+      primaryAction("tryIt", { hasNext: false, llmModel: null }).label
+    ).toBe("Finish");
   });
 });
 

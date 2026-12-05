@@ -8,9 +8,13 @@ pub use tw_core::{AppInfo, PermissionKind, PermissionStatus, Permissions};
 
 pub mod apps;
 pub mod autostart;
+pub mod focus;
+pub mod icons;
 pub mod insert;
 pub mod keys;
 pub mod permissions;
+pub mod project;
+pub mod skills;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -37,6 +41,9 @@ pub enum OsError {
     PermissionMissing(PermissionKind),
     #[error("{0}")]
     Platform(String),
+    /// A chosen file that isn't an app or doesn't name one.
+    #[error("{0} isn't an app")]
+    NotAnApp(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

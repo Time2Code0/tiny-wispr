@@ -36,22 +36,40 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      # rustup reads the version and components from rust-toolchain.toml,
+      # so CI lints with the same clippy as `pnpm check:rust` locally.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-          components: clippy, rustfmt
+        run: |
+          rustup toolchain install
+          rustc --version
 
       - name: Cache Rust builds
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: verify-portable
+          # Another ref can't restore a tag's cache, so saving one only
+          # evicts caches that main and pull requests reuse.
+          save-if: ${{ github.ref_type != 'tag' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Verify
         run: pnpm verify
+
+      # A native crash in a test (SIGTRAP, SIGSEGV) kills the test binary
+      # without naming the test; the crash report has the stack.
+      - name: Show crash reports
+        if: failure()
+        run: |
+          shopt -s nullglob
+          # ReportCrash writes the report a few seconds after the crash.
+          sleep 10
+          for report in ~/Library/Logs/DiagnosticReports/*.ips; do
+            echo "::group::$report"
+            head -c 60000 "$report"
+            echo "::endgroup::"
+          done
 
       - name: Cache the test voice model
         id: voice-model
@@ -119,16 +137,20 @@ jobs:
         with:
           node-version: 24
 
+      # rustup reads the version and components from rust-toolchain.toml,
+      # so CI lints with the same clippy as `pnpm check:rust` locally.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-          components: clippy
+        run: |
+          rustup toolchain install
+          rustc --version
 
       - name: Cache Rust builds
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: verify-portable
+          # Another ref can't restore a tag's cache, so saving one only
+          # evicts caches that main and pull requests reuse.
+          save-if: ${{ github.ref_type != 'tag' }}
 
       # Tauri's build script needs the frontend folder and the sidecar to exist.
       - name: Prepare the build

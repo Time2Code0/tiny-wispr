@@ -71,6 +71,9 @@ export function capsuleView({
     case "processing":
       return "processing";
     case "notice":
+      if (success && isLanding(state.notice)) {
+        return "success";
+      }
       return hovered ? "hover" : "idle";
     default:
       if (success) {
@@ -106,6 +109,11 @@ export function formatElapsed(ms: number): string {
   return `${minutes}:${seconds}`;
 }
 
+/** The Landing notice or "Copied to clipboard": where the text went. */
+export function isLanding(notice: Notice | null): boolean {
+  return notice?.kind === "landed" || notice?.kind === "copied";
+}
+
 export type NoticeTone = "neutral" | "warning" | "error";
 
 export function noticeTone(kind: NoticeKind): NoticeTone {
@@ -116,6 +124,9 @@ export function noticeTone(kind: NoticeKind): NoticeTone {
     case "pasteFailed":
     case "noModel":
     case "timeLimitWarning":
+    case "polishTimedOut":
+    case "commandTimedOut":
+    case "commandNeedsModel":
       return "warning";
     default:
       return "neutral";
@@ -140,7 +151,10 @@ export function noticeCommand(notice: Notice): NoticeCommand | null {
     case "openSettings":
       return {
         kind: "openMain",
-        route: notice.kind === "noModel" ? "models" : "settings",
+        route:
+          notice.kind === "noModel" || notice.kind === "commandNeedsModel"
+            ? "models"
+            : "settings",
       };
     default:
       return null;
@@ -157,6 +171,9 @@ export function announcement(state: DictationState): string {
     case "processing":
       return stageLabel(state);
     case "notice":
+      if (state.notice?.kind === "copied" && state.notice.app) {
+        return `${state.notice.text}. No text field in ${state.notice.app.name}`;
+      }
       return state.notice?.text ?? "";
     default:
       return "";
@@ -164,7 +181,14 @@ export function announcement(state: DictationState): string {
 }
 
 export function stageLabel(state: DictationState): string {
-  return state.stage === "polishing" ? "Polishing" : "Transcribing";
+  switch (state.stage) {
+    case "polishing":
+      return "Polishing";
+    case "editing":
+      return "Editing";
+    default:
+      return "Transcribing";
+  }
 }
 
 /** Extra margin around each interactive piece, so edges aren't fiddly. */

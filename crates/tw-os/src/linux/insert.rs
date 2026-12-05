@@ -14,13 +14,12 @@ use x11rb::rust_connection::RustConnection;
 
 use super::{connect, x11};
 use crate::insert::{
-    Clipboard, InsertOptions, InsertionMethod, PendingRestore, Stroke, paste_with, typing_strokes,
-    wait_for,
+    Clipboard, CopyTimings, InsertOptions, InsertionMethod, PendingRestore, Stroke,
+    copy_selection_with, paste_with, typing_strokes, wait_for,
 };
 use crate::{OsError, Result};
 
 const SHORTCUT_EVENT_GAP: Duration = Duration::from_millis(15);
-const COPY_TIMEOUT: Duration = Duration::from_millis(300);
 const KEYSYM_CONTROL_L: Keysym = 0xffe3;
 const KEYSYM_SHIFT_L: Keysym = 0xffe1;
 const KEYSYM_RETURN: Keysym = 0xff0d;
@@ -62,18 +61,14 @@ pub(crate) fn read_selection() -> Result<Option<String>> {
         root,
         Duration::from_millis(crate::insert::MODIFIER_RELEASE_TIMEOUT_MS),
     );
-    let clipboard = X11Clipboard;
-    let snapshot = clipboard.snapshot()?;
-    let before = clipboard.change_count();
-    send_ctrl(&conn, root, &keymap, Keysym::from(b'c'))?;
     // The text is the only way to see a change here, so copying the same
     // text as before reads as no selection.
-    if !wait_for(COPY_TIMEOUT, || clipboard.change_count() != before) {
-        return Ok(None);
-    }
-    let text = clipboard.snapshot()?;
-    clipboard.restore(&snapshot)?;
-    Ok(text.filter(|text| !text.is_empty()))
+    copy_selection_with(
+        &Arc::new(X11Clipboard),
+        &PENDING,
+        CopyTimings::default(),
+        || send_ctrl(&conn, root, &keymap, Keysym::from(b'c')),
+    )
 }
 
 pub(crate) fn refresh_keyboard_layout() -> Result<()> {
@@ -126,6 +121,10 @@ impl Clipboard for X11Clipboard {
             Some(text) => x11(clipboard.set_text(text)),
             None => x11(clipboard.clear()),
         })
+    }
+
+    fn read_text(&self) -> Result<Option<String>> {
+        self.snapshot()
     }
 }
 

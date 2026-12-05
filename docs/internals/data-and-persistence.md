@@ -14,6 +14,7 @@ Debug builds use the identifier `dev.time2code.tinywispr.dev`, so they get their
 | `history.json` | `HistoryStore` | `HistoryFile` | Entries and the stats ledger, with a `version` |
 | `dictionary.json` | `Vec<DictionaryEntry>` | `JsonStore` | |
 | `snippets.json` | `Vec<Snippet>` | `JsonStore` | |
+| `instructions/user.md`, `instructions/groups/<id>.md`, `instructions/apps/<id>.md` | Markdown | `InstructionsFiles` | Your, group and app instructions (`InstructionsScope::file_name`, ids percent-encoded). App files are keyed by `groups::app_id`, the id the app's group lists it by (a built-in app's first id, otherwise `app_key`), so they follow the app to any group. Deleting a group must call `InstructionsFiles::remove` for its file. Restore built-in groups leaves all of them |
 | `network-log.json` | `Vec<NetworkRequest>` | `JsonStore` | Every request ever made: model downloads and update checks |
 | `models/whisper/`, `models/llm/` | | `Inventory` | Model files, `*.partial` for unfinished downloads, `*.importing` while copying |
 
@@ -32,6 +33,19 @@ When `settings.json` is missing, debug builds start from `Shortcuts::development
 Take the minimum from the lock: `read(|v| …)` avoids cloning a big value, and never hold a store's lock while calling something that can block.
 
 `SettingsStore` wraps the same idea for `Settings` and applies a `SettingsPatch`. Missing fields in `settings.json` take their `Default` (every struct is `#[serde(default)]`), which is how old files survive new settings.
+
+On load, `Settings::migrate` moves settings from older versions into their current place, and `SettingsStore::load` saves the file once when it changed anything. So far that is one migration: the four per-category `styles` from before App groups are written into the matching groups in `appGroups` (Developer tools takes Other's style, which code editors and terminals used before), unless the group already has a change. `styles` is read but never written back.
+
+`appGroups` holds only the user's **differences** from the built-in App groups, which live in code (`tw_core::groups`):
+
+- `groups`: the changes to a built-in group, per group id: `name`, `groupType`, `style`, `useProjectNames`, and `deleted: true` for a deleted group. Other can't be renamed or deleted.
+- `custom`: the groups the user made, in full (`id`, `name`, `groupType`, `style`, `useProjectNames`), listed after the built-in groups and before Other. Ids are `group-N` from `lastCustomId`, which only goes up, so a deleted group's id and its instructions file name are never reused.
+- `apps`: the apps the user placed themselves, by app key (the id trimmed, lowercased, without `.exe`), as `{ name, group }`. A built-in app is stored under the first id of its row in `BUILT_IN_APPS` and found under any of its ids. `group: "other"` means the user removed a built-in app from its group.
+- `writeIn`: the "Write in" language per group id, as an ISO code from `tw_core::languages::LANGUAGES` (mirrored in `src/lib/languages.ts`), only for groups that chose one. A separate map rather than a field of `groups`, so a group's other settings and its language change independently. `update_app_group` takes `writeIn: null` to go back to the language the user speaks and rejects a code it doesn't know.
+
+A group's `useProjectNames` is stored only when it is off. A change back to the default leaves no entry: a Style set back, "Use project file names" switched back on, a built-in app put back in its default group, or an app Tiny Wispr doesn't know moved to Other. Keeping differences rather than a copy means an update that adds an app to a built-in group reaches users who never touched it, while a placement the user made keeps winning. **Restore built-in groups** (`AppGroupChanges::restore_defaults`) drops the entries for built-in groups (their `writeIn` too) and the placements of built-in apps in built-in groups (Other included), and keeps the rest: custom groups and every placement into one, a built-in app's too. Deleting a group (`AppGroupChanges::delete_group`) moves the placements into it to Other and drops its `writeIn`; a built-in app keeps an `other` placement so it doesn't fall back to a default group, and a deleted built-in group stops catching its default apps. `delete_app_group` then removes the group's instructions file. Restore renames a custom group that has the name of a built-in group that comes back by adding " 2". Names are trimmed, non-empty, at most 40 characters (`MAX_GROUP_NAME_CHARS`) and unique ignoring case. It is all changed through `update_app_group`, `create_app_group`, `delete_app_group`, `place_app` and `restore_default_groups`, not `update_settings`. Settings from before `apps` existed load with it empty.
+
+App icons are not stored. The app looks them up from the OS on first use and keeps them in memory per app key (`src-tauri/src/icons.rs`); the main window keeps its own copy per app id (`src/lib/icon-cache.ts`).
 
 ## Changing a stored type
 

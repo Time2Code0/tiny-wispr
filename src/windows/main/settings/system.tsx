@@ -19,6 +19,7 @@ import { getHardwareInfo } from "@/lib/ipc";
 
 import { Section, SettingGroup, SettingRow } from "../page";
 import { useSavedSettings } from "../use-saved-settings";
+import { SkillFolders } from "./skill-folders";
 import { SwitchRow } from "./switch-row";
 
 const INSERTION: {
@@ -62,6 +63,10 @@ export function SystemSettings() {
   );
   const setPill = useCallback(
     (showPillAlways: boolean) => save({ showPillAlways }),
+    [save]
+  );
+  const setLanding = useCallback(
+    (landingNotice: boolean) => save({ landingNotice }),
     [save]
   );
   const setSounds = useCallback((sounds: boolean) => save({ sounds }), [save]);
@@ -109,6 +114,12 @@ export function SystemSettings() {
             description="When off, the pill only appears while you dictate."
             label="Show the pill at all times"
             onCheckedChange={setPill}
+          />
+          <SwitchRow
+            checked={settings.landingNotice}
+            description="After each paste, the pill briefly shows which app got your text."
+            label="Landing notice"
+            onCheckedChange={setLanding}
           />
           <SwitchRow
             checked={settings.sounds}
@@ -199,6 +210,8 @@ export function SystemSettings() {
           />
         </SettingGroup>
       </Section>
+
+      <SkillFolders />
     </>
   );
 }

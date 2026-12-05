@@ -21,8 +21,11 @@ const IDLE: DictationState = {
   stage: null,
 };
 
+const NOTES = { id: "com.apple.Notes", name: "Notes" };
+
 const notice = (patch: Partial<Notice>): Notice => ({
   action: null,
+  app: null,
   kind: "error",
   text: "Something went wrong",
   ...patch,
@@ -49,6 +52,7 @@ describe("capsuleView", () => {
     expect(view({}, { hovered: true })).toBe("hover");
     expect(view({ mode: "hold", phase: "listening" })).toBe("hold");
     expect(view({ mode: "handsFree", phase: "listening" })).toBe("handsFree");
+    expect(view({ mode: "command", phase: "listening" })).toBe("hold");
     expect(view({ phase: "processing", stage: "polishing" })).toBe(
       "processing"
     );
@@ -63,6 +67,30 @@ describe("capsuleView", () => {
     expect(
       view({ notice: notice({}), phase: "notice" }, { showWhenIdle: false })
     ).toBe("idle");
+  });
+
+  it("keeps the check while the Landing or Copied notice shows", () => {
+    const landed = notice({
+      app: NOTES,
+      kind: "landed",
+      text: "Pasted into Notes",
+    });
+    expect(view({ notice: landed, phase: "notice" }, { success: true })).toBe(
+      "success"
+    );
+    expect(
+      view(
+        { notice: notice({ kind: "copied" }), phase: "notice" },
+        { success: true }
+      )
+    ).toBe("success");
+    expect(
+      view(
+        { notice: notice({ kind: "pasteFailed" }), phase: "notice" },
+        { success: true }
+      )
+    ).toBe("idle");
+    expect(view({ notice: landed, phase: "notice" })).toBe("idle");
   });
 
   it("shows the check after insertion, even when hidden while idle", () => {
@@ -105,6 +133,8 @@ describe("noticeTone", () => {
     expect(noticeTone("pasteFailed")).toBe("warning");
     expect(noticeTone("noModel")).toBe("warning");
     expect(noticeTone("timeLimitWarning")).toBe("warning");
+    expect(noticeTone("commandTimedOut")).toBe("warning");
+    expect(noticeTone("commandNeedsModel")).toBe("warning");
     expect(noticeTone("noMicrophone")).toBe("error");
     expect(noticeTone("error")).toBe("error");
   });
@@ -130,6 +160,9 @@ describe("noticeCommand", () => {
       kind: "openMain",
       route: "models",
     });
+    expect(
+      noticeCommand(notice({ action, kind: "commandNeedsModel" }))
+    ).toEqual({ kind: "openMain", route: "models" });
     expect(noticeCommand(notice({ action, kind: "noMicrophone" }))).toEqual({
       kind: "openMain",
       route: "settings",
@@ -159,12 +192,40 @@ describe("announcement", () => {
       announcement({ ...IDLE, phase: "processing", stage: "polishing" })
     ).toBe("Polishing");
     expect(
+      announcement({ ...IDLE, phase: "processing", stage: "editing" })
+    ).toBe("Editing");
+    expect(
       announcement({
         ...IDLE,
         notice: notice({ text: "Didn't catch that" }),
         phase: "notice",
       })
     ).toBe("Didn't catch that");
+  });
+
+  it("names the app the text went to", () => {
+    expect(
+      announcement({
+        ...IDLE,
+        notice: notice({
+          app: NOTES,
+          kind: "landed",
+          text: "Pasted into Notes",
+        }),
+        phase: "notice",
+      })
+    ).toBe("Pasted into Notes");
+    expect(
+      announcement({
+        ...IDLE,
+        notice: notice({
+          app: NOTES,
+          kind: "copied",
+          text: "Copied to clipboard",
+        }),
+        phase: "notice",
+      })
+    ).toBe("Copied to clipboard. No text field in Notes");
   });
 });
 

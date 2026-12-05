@@ -4929,6 +4929,7 @@ name = "tiny-wispr"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "chrono",
  "cpal",
  "objc2-app-kit",
@@ -5308,13 +5309,21 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-av-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
  "objc2-service-management",
+ "plist",
+ "png",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tracing",
  "tw-core",
+ "windows",
+ "windows-core",
  "windows-sys 0.61.2",
  "x11rb 0.14.0",
+ "zbus",
 ]
 
 [[package]]

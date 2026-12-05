@@ -115,3 +115,7 @@ export const WHISPER_LANGUAGES: readonly Language[] = Object.entries(NAMES)
 export function languageName(code: string): string {
   return NAMES[code] ?? code;
 }
+
+export function isLanguage(code: string): boolean {
+  return Object.hasOwn(NAMES, code);
+}

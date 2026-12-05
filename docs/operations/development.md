@@ -4,7 +4,7 @@
 
 | Tool | Why |
 | --- | --- |
-| [Rust](https://rustup.rs) 1.95+ with the `clippy` and `rustfmt` components | The workspace is edition 2024, and `pnpm check:rust` runs both |
+| [Rust](https://rustup.rs) | `rust-toolchain.toml` pins the version CI uses, with `clippy` and `rustfmt`, and rustup installs it on the first cargo command. A newer clippy has new lints, so local checks and CI only agree on the pinned one |
 | [pnpm](https://pnpm.io) and Node.js 24 | The frontend. **pnpm only**: don't use npm or yarn |
 | CMake | whisper.cpp and llama.cpp build with it. It must be on `PATH` before **any** cargo command. `brew install cmake` on macOS |
 | Xcode command line tools (macOS) | The compiler, the SDK, `codesign` |
@@ -89,7 +89,7 @@ RUST_LOG=debug pnpm tauri dev                  # includes every dictation event
 RUST_LOG=tiny_wispr_lib=debug,tw_os=debug pnpm tauri dev
 ```
 
-The runtime logs each state change at `info` (`dictation state … phase=…`), each transcription with the audio and processing time, and polish failures with their reason ("kept the rule-based text"). Those lines answer most "why did it do that" questions.
+The runtime logs each state change at `info` (`dictation state … phase=…`), each transcription with the audio and processing time, and polish failures with their reason ("pasted the text from before polish"). Those lines answer most "why did it do that" questions.
 
 ## Layout of the local environment
 

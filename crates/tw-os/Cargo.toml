@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+plist = "1.10.3"
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tw-core.workspace = true
@@ -17,6 +19,11 @@ block2 = "0.6.2"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std",
+  "objc2-core-graphics",
+  "NSBitmapImageRep",
+  "NSGraphicsContext",
+  "NSImage",
+  "NSImageRep",
   "NSPasteboard",
   "NSPasteboardItem",
   "NSRunningApplication",
@@ -32,10 +39,16 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
   "std",
   "NSArray",
   "NSData",
+  "NSDictionary",
   "NSEnumerator",
+  "NSGeometry",
   "NSError",
   "NSString",
   "NSURL",
+] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "CGImage",
 ] }
 objc2-service-management = { version = "0.3.2", default-features = false, features = [
   "std",
@@ -45,14 +58,19 @@ objc2-service-management = { version = "0.3.2", default-features = false, featur
 ] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_UI_Accessibility"] }
+windows-core = "0.62.2"
+png = "0.18.1"
 windows-sys = { version = "0.61.2", features = [
   "Win32_Foundation",
   "Win32_Globalization",
+  "Win32_Graphics_Gdi",
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
   "Win32_System_Ole",
   "Win32_System_ProcessStatus",
+  "Win32_Storage_FileSystem",
   "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",
@@ -63,6 +81,8 @@ windows-sys = { version = "0.61.2", features = [
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 arboard = { version = "3.7.0", default-features = false }
 x11rb = { version = "0.14.0", features = ["xinput", "xtest"] }
+serde.workspace = true
+zbus = "5.19.0"
 
 [lints]
 workspace = true

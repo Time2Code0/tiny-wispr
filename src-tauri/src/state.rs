@@ -8,6 +8,7 @@ use tw_core::{DictionaryEntry, HistoryEntry, Snippet};
 use crate::dictation::Dictation;
 use crate::dictation::engine::WhisperModels;
 use crate::dictation::polish::LlmPolish;
+use crate::instructions::InstructionsFiles;
 use crate::listener::Keys;
 use crate::models::Models;
 use crate::network_log::NetworkRequest;
@@ -31,6 +32,8 @@ pub struct AppPaths {
     pub dictionary_file: PathBuf,
     pub snippets_file: PathBuf,
     pub network_log_file: PathBuf,
+    /// `instructions/`: one Markdown file per Instructions layer.
+    pub instructions_dir: PathBuf,
     /// `models/{whisper,llm}/`
     pub models_dir: PathBuf,
 }
@@ -44,6 +47,7 @@ impl AppPaths {
             dictionary_file: data_dir.join("dictionary.json"),
             snippets_file: data_dir.join("snippets.json"),
             network_log_file: data_dir.join("network-log.json"),
+            instructions_dir: data_dir.join("instructions"),
             models_dir: data_dir.join("models"),
         }
     }
@@ -57,6 +61,7 @@ pub struct Data {
     pub dictionary: JsonStore<Vec<DictionaryEntry>>,
     pub snippets: JsonStore<Vec<Snippet>>,
     pub network_log: JsonStore<Vec<NetworkRequest>>,
+    pub instructions: InstructionsFiles,
 }
 
 impl Data {
@@ -67,6 +72,7 @@ impl Data {
             dictionary: JsonStore::load(paths.dictionary_file.clone()),
             snippets: JsonStore::load(paths.snippets_file.clone()),
             network_log: JsonStore::load(paths.network_log_file.clone()),
+            instructions: InstructionsFiles::new(paths.instructions_dir.clone()),
             paths,
         }
     }

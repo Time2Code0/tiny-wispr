@@ -1,10 +1,12 @@
 //! Polish with the selected local language model, run by `tw-llm-worker`.
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use tw_core::Settings;
 use tw_core::models::{self, ModelKind, ModelStatus};
+use tw_core::text::command::CommandRequest;
 use tw_core::text::polish::PolishRequest;
 use tw_llm::{LlmPolisher, ModelSpec};
 use tw_models::Inventory;
@@ -12,8 +14,8 @@ use tw_models::Inventory;
 use super::Polisher;
 
 /// A loaded language model holds gigabytes of memory, so it is let go after
-/// this long without a dictation.
-const IDLE_UNLOAD: Duration = Duration::from_secs(300);
+/// this long without a dictation: as long as the voice model is kept.
+const IDLE_UNLOAD: Duration = super::engine::IDLE_LIMIT;
 
 pub struct LlmPolish {
     inventory: Inventory,
@@ -69,14 +71,28 @@ impl Polisher for LlmPolish {
         active
     }
 
-    fn polish(&self, request: &PolishRequest) -> Option<String> {
-        match self.polisher.polish(request) {
+    fn polish(&self, request: &PolishRequest, stop: &AtomicBool) -> Option<String> {
+        match self.polisher.polish_until(request, stop) {
             Ok(text) => Some(text),
             Err(err) => {
-                tracing::info!(%err, "kept the rule-based text");
+                tracing::info!(%err, "pasted the text from before polish");
                 None
             }
         }
+    }
+
+    fn command(&self, request: &CommandRequest, stop: &AtomicBool) -> Option<String> {
+        match self.polisher.command_until(request, stop) {
+            Ok(text) => Some(text),
+            Err(err) => {
+                tracing::info!(%err, "the command changed nothing");
+                None
+            }
+        }
+    }
+
+    fn cancel(&self) {
+        self.polisher.cancel();
     }
 }
 
@@ -92,4 +108,14 @@ fn worker_path() -> PathBuf {
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join(name)))
         .unwrap_or_else(|| PathBuf::from(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_language_model_stays_loaded_ten_minutes_after_the_last_dictation() {
+        assert_eq!(IDLE_UNLOAD, Duration::from_secs(10 * 60));
+    }
 }

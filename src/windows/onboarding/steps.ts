@@ -24,7 +24,7 @@ export const STEPS: Record<OnboardingStep, StepDefinition> = {
   },
   polish: {
     description:
-      "A local language model follows corrections like “actually, make that 3” and smooths your wording. It takes disk space and adds a second or two to each dictation.",
+      "A language model on this {place} fixes spelling and grammar and follows corrections like “actually, make that 3”. It adds a second or two to each dictation.",
     label: "Polish",
     title: "Polish your text",
   },
@@ -159,4 +159,33 @@ export function adjacentStep(
     index += direction;
   }
   return undefined;
+}
+
+export interface PrimaryAction {
+  label: string;
+  /** A line beside the button about what the choice means. */
+  note: string | null;
+  /** Shown as an outline button, because it passes over a choice. */
+  quiet: boolean;
+}
+
+/** The footer's main button on `step`. */
+export function primaryAction(
+  step: OnboardingStep,
+  { hasNext, llmModel }: { hasNext: boolean; llmModel: string | null }
+): PrimaryAction {
+  if (step === "polish" && !llmModel) {
+    return {
+      label: "Skip: basic cleanup only",
+      note: "You'd miss spelling and grammar fixes and Command Mode.",
+      quiet: true,
+    };
+  }
+  let label = "Continue";
+  if (step === "welcome") {
+    label = "Get started";
+  } else if (!hasNext) {
+    label = "Finish";
+  }
+  return { label, note: null, quiet: false };
 }

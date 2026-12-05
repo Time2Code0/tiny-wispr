@@ -115,6 +115,26 @@ export function modelSections(
   return sections.filter((section) => section.groups.length > 0);
 }
 
+/**
+ * The row with the recommended file in a section of its own, above the rest.
+ * It carries its own badge, so only the rest get a title.
+ */
+export function recommendedFirst(sections: ModelSection[]): ModelSection[] {
+  const pick = sections
+    .flatMap((section) => section.groups)
+    .find((group) => group.variants.some((variant) => variant.recommended));
+  if (!pick) {
+    return sections;
+  }
+  const rest = sections
+    .map((section) => ({
+      groups: section.groups.filter((group) => group !== pick),
+      title: section.title ?? "Other models",
+    }))
+    .filter((section) => section.groups.length > 0);
+  return [{ groups: [pick], title: null }, ...rest];
+}
+
 const LOCAL_STATE_ORDER = ["downloading", "paused", "failed", "downloaded"];
 
 /**
@@ -234,6 +254,7 @@ export function ModelList({
   selectedId,
   onSelect,
   languages: dictationLanguages,
+  liftRecommended = false,
   className,
 }: {
   kind: ModelKind;
@@ -242,6 +263,8 @@ export function ModelList({
   onSelect: (id: string) => void;
   /** `settings.languages`, which picks the voice models shown first. */
   languages?: Languages;
+  /** Show the recommended model above the others, as setup does. */
+  liftRecommended?: boolean;
   className?: string;
 }) {
   const { data, error, refetch } = useIpcQuery(listModels, ["models:changed"]);
@@ -292,10 +315,10 @@ export function ModelList({
   );
   const spoken =
     languages ?? initialLanguages(models, selectedId, dictationLanguages);
-  const sections = useMemo(
-    () => modelSections(models, kind === "voice" ? spoken : "any"),
-    [kind, models, spoken]
-  );
+  const sections = useMemo(() => {
+    const all = modelSections(models, kind === "voice" ? spoken : "any");
+    return liftRecommended ? recommendedFirst(all) : all;
+  }, [kind, liftRecommended, models, spoken]);
 
   const download = useCallback((id: string) => {
     setFailures(({ [id]: _, ...others }) => others);

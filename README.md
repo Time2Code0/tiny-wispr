@@ -6,7 +6,7 @@ Nothing you say leaves your computer. There's no account and no telemetry. The o
 
 ## Prerequisites
 
-- [Rust](https://rustup.rs) with the `clippy` and `rustfmt` components
+- [Rust](https://rustup.rs): `rust-toolchain.toml` pins the version, and rustup installs it
 - [pnpm](https://pnpm.io) and Node.js 24
 - CMake, to build whisper.cpp and llama.cpp: `brew install cmake` on macOS
 

@@ -1,10 +1,15 @@
-//! Text: cleanup levels, writing styles, dictionary, snippets, app categories,
+//! Text: cleanup levels, writing styles, dictionary, snippets, the app,
 //! and the transcript → final text pipeline.
 
+pub mod command;
+mod developer;
 mod dictionary;
 mod fillers;
+mod names;
 pub mod pipeline;
 pub mod polish;
+mod project;
+mod skills;
 mod snippets;
 mod spoken;
 mod style;
@@ -13,6 +18,7 @@ mod words;
 use serde::{Deserialize, Serialize};
 
 pub use dictionary::{WHISPER_PROMPT_BYTES, validate_dictionary_entry, vocabulary_prompt};
+pub use project::project_vocabulary;
 pub use snippets::{CheckedSnippet, validate_snippet};
 pub use words::count_words;
 
@@ -35,25 +41,6 @@ pub enum CleanupLevel {
     Medium,
 }
 
-/// The four style tabs on the Style page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum StyleCategory {
-    Personal,
-    Work,
-    Email,
-    Other,
-}
-
-impl StyleCategory {
-    pub const ALL: [Self; 4] = [Self::Personal, Self::Work, Self::Email, Self::Other];
-
-    /// Messaging categories drop the final period in Casual and very casual.
-    pub fn is_messaging(self) -> bool {
-        matches!(self, Self::Personal | Self::Work)
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WritingStyle {
@@ -62,67 +49,20 @@ pub enum WritingStyle {
     Formal,
     /// Capitalisation kept, lighter punctuation.
     Casual,
-    /// No capitalisation, lighter punctuation. Personal messages only.
+    /// No capitalisation, lighter punctuation.
     VeryCasual,
-    /// More exclamation marks. Work, Email and Other only.
+    /// More exclamation marks.
     Excited,
 }
 
-impl WritingStyle {
-    pub fn available_in(self, category: StyleCategory) -> bool {
-        match self {
-            Self::Formal | Self::Casual => true,
-            Self::VeryCasual => category == StyleCategory::Personal,
-            Self::Excited => category != StyleCategory::Personal,
-        }
-    }
-}
-
-/// The style chosen for each category.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Styles {
-    pub personal: WritingStyle,
-    pub work: WritingStyle,
-    pub email: WritingStyle,
-    pub other: WritingStyle,
-}
-
-impl Styles {
-    pub fn get(&self, category: StyleCategory) -> WritingStyle {
-        match category {
-            StyleCategory::Personal => self.personal,
-            StyleCategory::Work => self.work,
-            StyleCategory::Email => self.email,
-            StyleCategory::Other => self.other,
-        }
-    }
-}
-
-/// What kind of app has focus. Finer than [`StyleCategory`] so the mapping can
-/// change without re-detecting apps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+/// The Style page's live example: the text as one App group would write it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum AppCategory {
-    PersonalMessaging,
-    WorkMessaging,
-    Email,
-    Code,
-    Documents,
-    Browser,
-    #[default]
-    Other,
-}
-
-impl AppCategory {
-    pub fn style_category(self) -> StyleCategory {
-        match self {
-            Self::PersonalMessaging => StyleCategory::Personal,
-            Self::WorkMessaging => StyleCategory::Work,
-            Self::Email => StyleCategory::Email,
-            Self::Code | Self::Documents | Self::Browser | Self::Other => StyleCategory::Other,
-        }
-    }
+pub struct StyleExample {
+    pub text: String,
+    pub group_id: String,
+    pub group_name: String,
+    pub style: WritingStyle,
 }
 
 /// The app that received (or was meant to receive) a dictation.
@@ -132,7 +72,6 @@ pub struct AppInfo {
     pub name: String,
     /// macOS bundle id, Windows exe name, or Linux WM_CLASS.
     pub id: Option<String>,
-    pub category: AppCategory,
 }
 
 /// A word the model should know, optionally replacing a misspelling of it.
@@ -234,18 +173,7 @@ mod tests {
     #[test]
     fn defaults() {
         assert_eq!(CleanupLevel::default(), CleanupLevel::Light);
-        let styles = Styles::default();
-        for c in StyleCategory::ALL {
-            assert_eq!(styles.get(c), WritingStyle::Formal);
-        }
-    }
-
-    #[test]
-    fn style_availability() {
-        assert!(WritingStyle::VeryCasual.available_in(StyleCategory::Personal));
-        assert!(!WritingStyle::VeryCasual.available_in(StyleCategory::Email));
-        assert!(!WritingStyle::Excited.available_in(StyleCategory::Personal));
-        assert!(WritingStyle::Excited.available_in(StyleCategory::Work));
+        assert_eq!(WritingStyle::default(), WritingStyle::Formal);
     }
 
     #[test]
@@ -255,8 +183,8 @@ mod tests {
             "\"veryCasual\""
         );
         assert_eq!(
-            serde_json::to_string(&AppCategory::WorkMessaging).unwrap(),
-            "\"workMessaging\""
+            serde_json::to_string(&crate::groups::GroupType::Developer).unwrap(),
+            "\"developer\""
         );
     }
 }

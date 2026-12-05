@@ -19,10 +19,21 @@ pub struct SettingsStore {
 impl SettingsStore {
     /// Reads `path`, falling back to defaults when it is missing. A corrupt
     /// file is moved aside to `settings.json.bad` rather than overwritten.
+    /// Settings from an older version are migrated and saved once.
     pub fn load(path: PathBuf) -> Self {
         let settings = match fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice::<Settings>(&bytes) {
-                Ok(settings) => settings,
+                Ok(mut settings) => {
+                    if settings.migrate() {
+                        let saved = serde_json::to_vec_pretty(&settings)
+                            .map_err(io::Error::from)
+                            .and_then(|json| write_atomic(&path, &json));
+                        if let Err(err) = saved {
+                            tracing::warn!(%err, "could not save migrated settings");
+                        }
+                    }
+                    settings
+                }
                 Err(err) => {
                     tracing::warn!(%err, path = %path.display(), "settings file is invalid, using defaults");
                     let _ = fs::rename(&path, path.with_extension("json.bad"));
@@ -65,6 +76,7 @@ impl SettingsStore {
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use tw_core::WritingStyle;
     use tw_core::settings::Theme;
 
     use super::*;
@@ -93,6 +105,37 @@ mod tests {
 
         let reloaded = SettingsStore::load(path);
         assert_eq!(reloaded.get().theme, Theme::Dark);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn styles_from_before_app_groups_are_migrated_and_saved_once() {
+        let dir = temp_dir();
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            br#"{ "theme": "dark", "styles": { "work": "casual", "other": "excited" } }"#,
+        )
+        .unwrap();
+        let store = SettingsStore::load(path.clone());
+        let groups = tw_core::groups::app_groups(&store.get().app_groups);
+        let styles: Vec<(&str, WritingStyle)> =
+            groups.iter().map(|g| (g.id.as_str(), g.style)).collect();
+        assert_eq!(
+            styles,
+            [
+                ("personal-messages", WritingStyle::Formal),
+                ("work-messages", WritingStyle::Casual),
+                ("email", WritingStyle::Formal),
+                ("developer-tools", WritingStyle::Excited),
+                ("other", WritingStyle::Excited),
+            ]
+        );
+        assert_eq!(store.get().theme, Theme::Dark);
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("\"styles\""), "{saved}");
+        assert!(saved.contains("\"work-messages\""), "{saved}");
+        assert_eq!(SettingsStore::load(path).get(), store.get());
         fs::remove_dir_all(dir).unwrap();
     }
 

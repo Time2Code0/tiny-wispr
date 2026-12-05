@@ -2,6 +2,7 @@
 //! dictation through the real runtime with the WAV as the microphone, writes
 //! the inserted text to `TINY_WISPR_SMOKE_OUT`, and exits 0 (non-zero on
 //! failure). This is how the app is checked end to end without a person.
+//! `TINY_WISPR_SMOKE_CONTEXT=<text>` stands for the text before the cursor.
 
 use std::fs;
 use std::path::PathBuf;
@@ -12,7 +13,7 @@ use tauri::{AppHandle, Manager};
 use tw_core::dictation::machine::{Event, Problem, Sound};
 use tw_core::hotkey::HotkeyAction;
 use tw_core::text::AppInfo;
-use tw_core::{DictationPhase, Settings};
+use tw_core::{CursorContext, DictationPhase, Editable, FocusedField, Settings};
 
 use super::{AudioSource, Desktop};
 use crate::state::AppState;
@@ -53,6 +54,7 @@ impl Smoke {
     pub fn desktop(&self) -> Arc<dyn Desktop> {
         Arc::new(FileDesktop {
             out: self.out.clone(),
+            before_cursor: std::env::var("TINY_WISPR_SMOKE_CONTEXT").ok(),
         })
     }
 
@@ -124,6 +126,7 @@ impl AudioSource for WavSource {
 
 struct FileDesktop {
     out: PathBuf,
+    before_cursor: Option<String>,
 }
 
 impl Desktop for FileDesktop {
@@ -131,8 +134,26 @@ impl Desktop for FileDesktop {
         None
     }
 
-    fn insert(&self, text: &str, _settings: &Settings) -> Result<(), String> {
+    fn focused_field(&self) -> FocusedField {
+        match &self.before_cursor {
+            Some(before) => FocusedField {
+                editable: Editable::Yes,
+                around: Some(CursorContext::new(before, "", "")),
+            },
+            None => FocusedField::unknown(),
+        }
+    }
+
+    fn insert(&self, text: &str, _settings: &Settings, _terminal: bool) -> Result<(), String> {
         fs::write(&self.out, text).map_err(|err| err.to_string())
+    }
+
+    fn copy(&self, text: &str) -> Result<(), String> {
+        fs::write(&self.out, text).map_err(|err| err.to_string())
+    }
+
+    fn copy_selection(&self) -> Result<Option<String>, String> {
+        Ok(None)
     }
 
     fn play(&self, sound: Sound) {

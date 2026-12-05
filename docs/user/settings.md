@@ -2,6 +2,8 @@
 
 Open Settings from the sidebar, the menu bar icon, or `⌘,`. It has four sections. Changes apply right away and are saved on your computer.
 
+How your text is written, including the style of each app group, is set on the Style page: see [Text, styles, dictionary and snippets](text-and-style.md#app-groups-and-styles).
+
 ## General
 
 ### Shortcuts
@@ -12,6 +14,7 @@ Open Settings from the sidebar, the menu bar icon, or `⌘,`. It has four sectio
 | Hands-free | Press to start, press again to stop and paste. |
 | Cancel | Stop and throw away what you said. |
 | Paste last transcript | Paste your last dictation again. |
+| Command Mode | Select text, hold and say what to change. Needs a language model. See [Command Mode](dictating.md#command-mode). |
 
 Choose a shortcut to record a new one: press the keys you want, then let go. While recording, other shortcuts are paused so they don't trigger a dictation. The app tells you when a shortcut can't be used:
 
@@ -37,16 +40,21 @@ By default Whisper detects the language of every dictation. Turn auto-detect off
 | --- | --- | --- |
 | Launch at login | Off | Start Tiny Wispr in the background when you log in, with no window open. Also offered on the last setup step. It follows the system's login items, so removing Tiny Wispr there turns this off. On macOS, if System Settings asks you to allow it, Tiny Wispr opens Login Items for you. |
 | Show the pill at all times | On | When off, the pill only appears while you dictate. |
+| Landing notice | On | After each paste, the pill shows the icon of the app that got your text for about 1.5 seconds. When off, it shows nothing; **Copied to clipboard** still shows when there was no text field. |
 | Sounds | On | A soft sound when the microphone starts and stops. |
 | Show in Dock | On | macOS only. When off, Tiny Wispr lives in the menu bar. |
 | Theme | System | System, Light or Dark. The pill is always dark. |
+
+### Skill folders
+
+Folders with your own skills, added with **Add folder…** and removed with the bin next to each one. In Developer groups, their skill names are spelled exactly, along with those in `~/.claude/skills`, `~/.agents/skills`, installed plugins and the project (see [Skill names](text-and-style.md#skill-names)). Only folder and file names are read. Empty by default.
 
 ### Inserting text
 
 How your words get into the app:
 
 - **Paste** (default): puts the text on the clipboard, sends the paste shortcut, then restores your clipboard.
-- **Type it out**: types the text as keystrokes, for apps that block paste. Slower for long text.
+- **Type it out**: types the text as keystrokes, for apps that block paste. Slower for long text. In a terminal or an app in a Developer group, text with a line break or more than 100 characters is pasted anyway (see [Dictating to developer tools](text-and-style.md#dictating-to-developer-tools)).
 
 ## Privacy
 

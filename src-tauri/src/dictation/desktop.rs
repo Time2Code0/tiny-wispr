@@ -1,17 +1,22 @@
 //! The real seams: the microphone through `tw-audio`, and the OS through
 //! `tw-os`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use tw_audio::{AudioError, CaptureEvent, EventCallback, LevelCallback, Recorder, Recording};
 use tw_core::dictation::machine::{Problem, Sound};
 use tw_core::text::AppInfo;
-use tw_core::{PermissionKind, PermissionStatus, Settings};
+use tw_core::{FocusedField, PermissionKind, PermissionStatus, Settings};
 use tw_os::insert::InsertOptions;
 
 use super::{AudioSource, Desktop};
 
-pub struct SystemDesktop;
+#[derive(Default)]
+pub struct SystemDesktop {
+    projects: tw_os::project::Projects,
+    skills: tw_os::skills::Skills,
+}
 
 impl Desktop for SystemDesktop {
     fn frontmost_app(&self) -> Option<AppInfo> {
@@ -21,13 +26,26 @@ impl Desktop for SystemDesktop {
         })
     }
 
-    fn insert(&self, text: &str, settings: &Settings) -> Result<(), String> {
+    fn focused_field(&self) -> FocusedField {
+        tw_os::focus::focused_field()
+    }
+
+    fn insert(&self, text: &str, settings: &Settings, terminal: bool) -> Result<(), String> {
         let options = InsertOptions {
             method: settings.insertion_method,
             restore_clipboard: settings.restore_clipboard,
+            terminal,
             ..InsertOptions::default()
         };
         tw_os::insert::insert_text(text, &options).map_err(|err| err.to_string())
+    }
+
+    fn copy(&self, text: &str) -> Result<(), String> {
+        tw_os::insert::copy_to_clipboard(text).map_err(|err| err.to_string())
+    }
+
+    fn copy_selection(&self) -> Result<Option<String>, String> {
+        tw_os::insert::read_selection().map_err(|err| err.to_string())
     }
 
     fn play(&self, sound: Sound) {
@@ -36,6 +54,20 @@ impl Desktop for SystemDesktop {
 
     fn microphone_denied(&self) -> bool {
         tw_os::permissions::status(PermissionKind::Microphone) == PermissionStatus::Denied
+    }
+
+    fn project_files(&self, app: &AppInfo) -> Option<Arc<[String]>> {
+        self.projects.files(app)
+    }
+
+    fn skill_names(
+        &self,
+        app: Option<&AppInfo>,
+        extra_folders: &[String],
+    ) -> Option<Arc<[String]>> {
+        let project = app.and_then(|app| self.projects.root(app));
+        let extra: Vec<PathBuf> = extra_folders.iter().map(PathBuf::from).collect();
+        self.skills.names(project.as_deref(), &extra)
     }
 }
 

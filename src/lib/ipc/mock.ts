@@ -1,4 +1,5 @@
 import type {
+  AppRef,
   AppUsage,
   Backend,
   CommandArgs,
@@ -14,6 +15,7 @@ import type {
   HistoryEntry,
   HistoryRetention,
   Hotkey,
+  InstructionsScope,
   ListenerState,
   ListenerStatus,
   MainRoute,
@@ -27,6 +29,7 @@ import type {
   PillRect,
   Platform,
   ProcessingStage,
+  RecentApp,
   RecommendationPick,
   Settings,
   SettingsPatch,
@@ -45,10 +48,34 @@ import {
 import { version } from "../../../package.json";
 import { applyPatch, defaultSettings } from "./defaults";
 import { IpcError } from "./errors";
+import { appFromFile, openApps } from "./mock-app-sources";
 import { createMockFileJobs } from "./mock-files";
+import {
+  adoptLegacyStyles,
+  appGroups,
+  createGroup,
+  deleteGroup,
+  groupById,
+  groupForApp,
+  instructedApps,
+  appId as instructionsAppId,
+  type LegacyStyles,
+  mockIcon,
+  placeApp,
+  recentApps,
+  restoreDefaults,
+  updateGroup,
+} from "./mock-groups";
 import { validateHotkey } from "./mock-hotkey";
-import { approximatePolish } from "./mock-text";
+import {
+  createInstructionsFiles,
+  type InstructionLayers,
+} from "./mock-instructions";
+import { MOCK_PROJECT_FILES } from "./mock-project";
+import { MOCK_SKILL_NAMES } from "./mock-skills";
+import { approximatePolish, modelTimeLimitMs } from "./mock-text";
 import { createMockUpdates, type MockUpdateOutcome } from "./mock-updates";
+import { OTHER_GROUP_ID } from "./types";
 
 /**
  * In-memory backend for `pnpm dev` in a plain browser. Each window (tab) has
@@ -63,6 +90,8 @@ const PERMISSION_GRANT_MS = 1000;
 const DOWNLOAD_TICK_MS = 200;
 const DOWNLOAD_TICKS = 25;
 const NOTICE_MS = 5000;
+const LANDED_MS = 1500;
+const COPIED_MS = 2500;
 const TRANSCRIBE_MS = 900;
 const POLISH_MS = 700;
 const MAX_PHRASE_CHARS = 60;
@@ -94,6 +123,12 @@ export interface MockControls {
   fileFails: (kind: FileErrorKind | null) => void;
   /** The rectangles last sent with `set_pill_hit_regions`. */
   readonly hitRegions: readonly PillRect[];
+  /**
+   * Changes an Instructions file (Your instructions unless `scope` says
+   * otherwise) as another editor would, without the limit, e.g. to see the
+   * warning for a long file.
+   */
+  instructionsFile: (text: string, scope?: InstructionsScope) => void;
   /** Fixes the simulated input level (0..1), or `null` for simulated speech. */
   level: (value: number | null) => void;
   /**
@@ -124,6 +159,11 @@ export interface MockControls {
   ) => void;
   /** Changes settings as `update_settings` would. */
   settings: (patch: SettingsPatch) => void;
+  /**
+   * Makes Polish never answer, so it runs out of time (20 seconds for a
+   * short dictation) unless `Esc` or ✕ skips it. Needs a language model.
+   */
+  slowPolish: (slow: boolean) => void;
   /** Current mock state, for inspection. */
   readonly state: unknown;
   /** Jumps the updater to a state, e.g. `"ready"`, with a sample release. */
@@ -520,15 +560,11 @@ function seedModels(): ModelInfo[] {
 }
 
 const SAMPLE_APPS = [
-  { category: "workMessaging", id: "com.tinyspeck.slackmacgap", name: "Slack" },
-  {
-    category: "personalMessaging",
-    id: "com.apple.MobileSMS",
-    name: "Messages",
-  },
-  { category: "email", id: "com.apple.mail", name: "Mail" },
-  { category: "documents", id: "com.apple.Notes", name: "Notes" },
-  { category: "code", id: "com.microsoft.VSCode", name: "Visual Studio Code" },
+  { id: "com.tinyspeck.slackmacgap", name: "Slack" },
+  { id: "com.apple.MobileSMS", name: "Messages" },
+  { id: "com.apple.mail", name: "Mail" },
+  { id: "com.apple.Notes", name: "Notes" },
+  { id: "com.microsoft.VSCode", name: "Visual Studio Code" },
 ] as const;
 
 const SAMPLE_TRANSCRIPTS: [raw: string, final: string][] = [
@@ -549,8 +585,8 @@ const SAMPLE_TRANSCRIPTS: [raw: string, final: string][] = [
     "Remember to buy oat milk and coffee beans.",
   ],
   [
-    "this function should return early when the list is empty",
-    "This function should return early when the list is empty.",
+    "this function in list format dot ts should return early when the list is empty",
+    "this function in listFormat.ts should return early when the list is empty",
   ],
   [
     "thanks so much for the quick reply that works for me",
@@ -689,13 +725,38 @@ function checkPhrase(label: string, value: string) {
 }
 
 /** Settings survive a reload of the tab, like the app's settings file. */
-function loadSettings(): Settings | null {
+function loadSettings(platform: Platform): Settings | null {
   try {
     const saved = sessionStorage.getItem(SETTINGS_KEY);
-    return saved ? (JSON.parse(saved) as Settings) : null;
+    return saved
+      ? migrateSettings(JSON.parse(saved) as StoredSettings, platform)
+      : null;
   } catch {
     return null;
   }
+}
+
+type StoredSettings = Partial<Settings> & { styles?: LegacyStyles };
+
+/** Mirrors `Settings::migrate`: missing keys take their defaults and the
+ * styles from before App groups move into the matching groups. */
+export function migrateSettings(
+  stored: StoredSettings,
+  platform: Platform
+): Settings {
+  const { styles, ...rest } = stored;
+  const defaults = defaultSettings(platform);
+  const settings = {
+    ...defaults,
+    ...rest,
+    appGroups: { ...defaults.appGroups, ...rest.appGroups },
+  };
+  return styles
+    ? {
+        ...settings,
+        appGroups: adoptLegacyStyles(settings.appGroups, styles),
+      }
+    : settings;
 }
 
 function saveSettings(settings: Settings) {
@@ -711,6 +772,7 @@ export function createMockBackend(): Backend {
   const now = Date.now();
   const listeners = new Map<EventName, Set<(payload: never) => void>>();
 
+  const instructions = createInstructionsFiles();
   const state = {
     dictation: {
       elapsedMs: 0,
@@ -742,6 +804,8 @@ export function createMockBackend(): Backend {
     fixedLevel: null as number | null,
     history: seedHistory(now),
     hitRegions: [] as PillRect[],
+    /** The Instructions the last dictation gave the language model. */
+    lastInstructions: null as InstructionLayers | null,
     listenerOverride: null as ListenerState | null,
     microphones: [
       { id: "builtin", isDefault: true, name: "MacBook Pro Microphone" },
@@ -752,7 +816,7 @@ export function createMockBackend(): Backend {
     models: seedModels(),
     networkLog: [] as NetworkRequest[],
     permissions: initialPermissions(platform),
-    settings: loadSettings() ?? {
+    settings: loadSettings(platform) ?? {
       ...defaultSettings(platform),
       sttModel: "base.en",
     },
@@ -772,6 +836,11 @@ export function createMockBackend(): Backend {
       },
     ] as Snippet[],
   };
+  const withGroups = (apps: AppRef[]): RecentApp[] =>
+    apps.map((app) => ({
+      ...app,
+      groupId: groupForApp(app.id, app.name, state.settings.appGroups).id,
+    }));
   const counted: Counted[] = state.history.map((entry) => ({
     entry,
     fixes: entry.rawText === entry.finalText ? 0 : 1,
@@ -790,6 +859,8 @@ export function createMockBackend(): Backend {
     micTest: false,
     notice: null as ReturnType<typeof setTimeout> | null,
     phase: null as ReturnType<typeof setTimeout> | null,
+    skipPolish: null as null | (() => void),
+    slowPolish: false as boolean,
     startedAt: 0,
   };
 
@@ -855,6 +926,7 @@ export function createMockBackend(): Backend {
   }
 
   function clearPhaseTimers() {
+    timers.skipPolish = null;
     for (const key of ["phase", "notice"] as const) {
       const timer = timers[key];
       if (timer) {
@@ -865,6 +937,23 @@ export function createMockBackend(): Backend {
   }
 
   function makeNotice(kind: NoticeKind): Notice {
+    const app = state.history[0]?.app ?? { ...SAMPLE_APPS[0] };
+    switch (kind) {
+      case "landed":
+        return {
+          action: null,
+          app,
+          kind,
+          text: `Pasted into ${app.name}`,
+        };
+      case "copied":
+        return { action: null, app, kind, text: "Copied to clipboard" };
+      default:
+        return { app: null, ...plainNotice(kind) };
+    }
+  }
+
+  function plainNotice(kind: NoticeKind): Omit<Notice, "app"> {
     const pasteLast = formatHotkey(
       state.settings.shortcuts.pasteLast,
       platform
@@ -904,12 +993,26 @@ export function createMockBackend(): Backend {
         };
       case "timeLimitWarning":
         return { action: null, kind, text: "Dictation stops in 1 minute" };
+      case "polishTimedOut":
+        return {
+          action: null,
+          kind,
+          text: "Polish took too long. Pasted without it.",
+        };
+      case "commandTimedOut":
+        return { action: null, kind, text: "Command took too long" };
+      case "commandNeedsModel":
+        return {
+          action: { kind: "openSettings", label: "Open models" },
+          kind,
+          text: "Command Mode needs a language model",
+        };
       default:
         return { action: null, kind, text: "Something went wrong" };
     }
   }
 
-  function showNotice(kind: NoticeKind) {
+  function showNotice(kind: NoticeKind, notice = makeNotice(kind)) {
     if (kind === "timeLimitWarning" && state.dictation.phase === "listening") {
       const listening = { ...state.dictation, notice: null };
       setDictation({ ...listening, notice: makeNotice(kind) });
@@ -925,8 +1028,14 @@ export function createMockBackend(): Backend {
     }
     clearPhaseTimers();
     stopLevels();
-    setDictation({ notice: makeNotice(kind), phase: "notice" });
-    timers.notice = setTimeout(() => setDictation({}), NOTICE_MS);
+    setDictation({ notice, phase: "notice" });
+    let shownFor = NOTICE_MS;
+    if (kind === "landed") {
+      shownFor = LANDED_MS;
+    } else if (kind === "copied") {
+      shownFor = COPIED_MS;
+    }
+    timers.notice = setTimeout(() => setDictation({}), shownFor);
   }
 
   function startListening(mode: DictationMode, elapsedMs = 0) {
@@ -950,11 +1059,30 @@ export function createMockBackend(): Backend {
     const durationMs = Math.max(1000, Date.now() - timers.startedAt);
     setDictation({ mode, phase: "processing", stage: "transcribing" });
     const polish = Boolean(state.settings.llmModel);
-    const complete = () => {
-      const index = state.history.length % SAMPLE_TRANSCRIPTS.length;
-      const [raw, final] = SAMPLE_TRANSCRIPTS[index] ?? ["", ""];
-      const text = state.settings.cleanupLevel === "none" ? raw : final;
+    const index = state.history.length % SAMPLE_TRANSCRIPTS.length;
+    const [raw, final] = SAMPLE_TRANSCRIPTS[index] ?? ["", ""];
+    // Skipped Polish pastes the text from before it, here the raw sample.
+    const complete = (polished = true) => {
+      timers.skipPolish = null;
       const app = SAMPLE_APPS[index % SAMPLE_APPS.length] ?? SAMPLE_APPS[0];
+      const group = groupForApp(app.id, app.name, state.settings.appGroups);
+      state.lastInstructions = instructions.layers(
+        group.id,
+        instructionsAppId(app.id, app.name, state.settings.appGroups)
+      );
+      const cleaned =
+        group.groupType === "developer"
+          ? approximatePolish(
+              raw,
+              state.settings.cleanupLevel,
+              group.style,
+              group.groupType,
+              group.useProjectNames ? MOCK_PROJECT_FILES : [],
+              MOCK_SKILL_NAMES
+            )
+          : final;
+      const text =
+        state.settings.cleanupLevel === "none" || !polished ? raw : cleaned;
       const entry: HistoryEntry = {
         app: { ...app },
         createdAt: Date.now(),
@@ -967,6 +1095,9 @@ export function createMockBackend(): Backend {
       };
       addHistory(entry, text === raw ? 0 : 1);
       setDictation({});
+      if (state.settings.landingNotice) {
+        showNotice("landed");
+      }
     };
     timers.phase = setTimeout(() => {
       if (!polish) {
@@ -974,7 +1105,21 @@ export function createMockBackend(): Backend {
         return;
       }
       setDictation({ mode, phase: "processing", stage: "polishing" });
-      timers.phase = setTimeout(complete, POLISH_MS);
+      timers.skipPolish = () => {
+        clearPhaseTimers();
+        complete(false);
+      };
+      if (!timers.slowPolish) {
+        timers.phase = setTimeout(complete, POLISH_MS);
+        return;
+      }
+      timers.phase = setTimeout(
+        () => {
+          complete(false);
+          showNotice("polishTimedOut");
+        },
+        modelTimeLimitMs(countWords(raw))
+      );
     }, TRANSCRIBE_MS);
   }
 
@@ -1111,6 +1256,19 @@ export function createMockBackend(): Backend {
     emit("history:changed", null);
   }
 
+  /** Mirrors `stored_scope`: App instructions are kept under the id the
+   * app's group lists it by. */
+  function storedScope(scope: InstructionsScope): InstructionsScope {
+    if (scope.kind !== "app") {
+      return scope;
+    }
+    const id = instructionsAppId(scope.id, "", state.settings.appGroups);
+    if (id === null) {
+      throw new IpcError("invalidInput", "Choose an app");
+    }
+    return { id, kind: "app" };
+  }
+
   const files = createMockFileJobs({
     dictationBusy: () =>
       state.dictation.phase === "listening" ||
@@ -1135,9 +1293,19 @@ export function createMockBackend(): Backend {
   });
 
   const handlers: Handlers = {
+    app_icon: ({ appId }) => mockIcon(appId),
     cancel_dictation: () => {
       if (state.dictation.phase === "listening") {
         showNotice("cancelled");
+      } else if (state.dictation.stage === "polishing") {
+        timers.skipPolish?.();
+      } else if (state.dictation.stage === "editing") {
+        showNotice("cancelled", {
+          action: null,
+          app: null,
+          kind: "cancelled",
+          text: "Command cancelled",
+        });
       }
       return null;
     },
@@ -1198,6 +1366,26 @@ export function createMockBackend(): Backend {
       });
       return null;
     },
+    create_app_group: ({ groupType, name, style }) => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: createGroup(
+          state.settings.appGroups,
+          name,
+          groupType,
+          style
+        ),
+      });
+      return appGroups(next.appGroups);
+    },
+    delete_app_group: ({ id }) => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: deleteGroup(state.settings.appGroups, id),
+      });
+      instructions.remove({ id, kind: "group" });
+      return appGroups(next.appGroups);
+    },
     delete_dictionary_entry: ({ id }) => {
       state.dictionary = state.dictionary.filter((e) => e.id !== id);
       return null;
@@ -1244,6 +1432,7 @@ export function createMockBackend(): Backend {
       platform,
       totalMemoryBytes: 36 * 1024 ** 3,
     }),
+    get_instructions: ({ scope }) => instructions.read(storedScope(scope)),
     get_listener_status: () => listenerStatus(),
     get_permissions: () => state.permissions,
     get_recommendation: () => ({
@@ -1291,6 +1480,13 @@ export function createMockBackend(): Backend {
       updates.install();
       return null;
     },
+    list_app_groups: () => appGroups(state.settings.appGroups),
+    list_app_instructions: () =>
+      instructedApps(
+        instructions.appIds(),
+        recentApps(state.history.map((e) => e.app)),
+        state.settings.appGroups
+      ),
     list_dictionary: () => state.dictionary,
     list_history: ({ cursor, query }) => {
       const needle = query?.trim().toLowerCase();
@@ -1312,6 +1508,9 @@ export function createMockBackend(): Backend {
     list_microphones: () => state.microphones,
     list_models: () => state.models,
     list_network_log: () => state.networkLog,
+    list_open_apps: () => withGroups(openApps()),
+    list_recent_apps: () =>
+      withGroups(recentApps(state.history.map((e) => e.app))),
     list_snippets: () => state.snippets,
     open_main_window: ({ route }) => {
       if (isMainPage()) {
@@ -1328,6 +1527,14 @@ export function createMockBackend(): Backend {
       }
       return null;
     },
+    place_app: ({ app, groupId }) => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: placeApp(state.settings.appGroups, app, groupId),
+      });
+      return appGroups(next.appGroups);
+    },
+    read_app_file: ({ path }) => withGroups([appFromFile(path)])[0],
     request_permission: ({ kind }) => {
       setTimeout(() => {
         state.permissions = { ...state.permissions, [kind]: "granted" };
@@ -1342,7 +1549,16 @@ export function createMockBackend(): Backend {
           shortcuts: defaultSettings(platform).shortcuts,
         })
       ),
+    restore_default_groups: () => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: restoreDefaults(state.settings.appGroups),
+      });
+      return appGroups(next.appGroups);
+    },
     save_file_transcript: () => true,
+    set_instructions: ({ scope, text }) =>
+      instructions.write(storedScope(scope), text),
     set_pill_hit_regions: ({ rects }) => {
       state.hitRegions = rects;
       return null;
@@ -1383,19 +1599,36 @@ export function createMockBackend(): Backend {
       }
       return null;
     },
-    test_polish: ({ category, text }) =>
-      approximatePolish(
-        text,
-        state.settings.cleanupLevel,
-        state.settings.styles[category ?? "other"],
-        category ?? "other"
-      ),
+    test_polish: ({ groupId, text }) => {
+      const group = groupById(
+        groupId ?? OTHER_GROUP_ID,
+        state.settings.appGroups
+      );
+      return {
+        groupId: group.id,
+        groupName: group.name,
+        style: group.style,
+        text: approximatePolish(
+          text,
+          state.settings.cleanupLevel,
+          group.style,
+          group.groupType
+        ),
+      };
+    },
     transcribe_file: ({ path }) => files.transcribe(path),
     undo_cancel: () => {
       if (state.dictation.notice?.kind === "cancelled") {
         finish(null);
       }
       return null;
+    },
+    update_app_group: ({ id, update }) => {
+      const next = setSettings({
+        ...state.settings,
+        appGroups: updateGroup(state.settings.appGroups, id, update),
+      });
+      return appGroups(next.appGroups);
     },
     update_settings: ({ patch }) =>
       setSettings(applyPatch(state.settings, patch)),
@@ -1476,6 +1709,9 @@ export function createMockBackend(): Backend {
     get hitRegions() {
       return state.hitRegions;
     },
+    instructionsFile(text, scope = { kind: "user" }) {
+      instructions.edit(storedScope(scope), text);
+    },
     level(value) {
       state.fixedLevel =
         value === null ? null : Math.min(1, Math.max(0, value));
@@ -1513,6 +1749,9 @@ export function createMockBackend(): Backend {
     },
     settings(patch) {
       setSettings(applyPatch(state.settings, patch));
+    },
+    slowPolish(slow) {
+      timers.slowPolish = slow;
     },
     get state() {
       return state;
